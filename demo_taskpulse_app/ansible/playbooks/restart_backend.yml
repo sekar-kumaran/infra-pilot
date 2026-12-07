@@ -1,0 +1,15 @@
+---
+- name: Remediate and Recover TaskPulse Backend API Microservice
+  hosts: backend
+  gather_facts: false
+  tasks:
+    - name: Trigger Graceful Recovery Hook on Backend API (:5102)
+      uri:
+        url: http://127.0.0.1:5102/api/recover
+        method: POST
+        status_code: 200
+
+    - name: Verify Backend API Returns HTTP 200 Healthy
+      uri:
+        url: http://127.0.0.1:5102/health
+        status_code: 200

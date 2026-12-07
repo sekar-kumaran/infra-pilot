@@ -1,0 +1,10 @@
+---
+- name: Snapshot TaskPulse SQLite Database Microservice
+  hosts: database
+  gather_facts: false
+  tasks:
+    - name: Trigger Database Snapshot Endpoint (:5103/db/backup)
+      uri:
+        url: http://127.0.0.1:5103/db/backup
+        method: POST
+        status_code: 200

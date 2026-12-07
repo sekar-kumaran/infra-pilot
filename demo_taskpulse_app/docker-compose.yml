@@ -1,0 +1,66 @@
+services:
+  taskpulse-db:
+    build: ./services/db_service
+    container_name: taskpulse-db
+    ports:
+    - 127.0.0.1:5103:5103
+    environment:
+    - DB_SERVICE_PORT=5103
+    - TASKPULSE_DB_PATH=/data/taskpulse_app.db
+    volumes:
+    - taskpulse-db-data:/data
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:5103/health')
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: always
+    deploy:
+      replicas: 2
+  taskpulse-backend:
+    build: ./services/backend_api
+    container_name: taskpulse-backend
+    ports:
+    - 127.0.0.1:5102:5102
+    environment:
+    - BACKEND_API_PORT=5102
+    - DB_SERVICE_URL=http://taskpulse-db:5103
+    depends_on:
+      taskpulse-db:
+        condition: service_healthy
+    healthcheck:
+      test:
+      - CMD
+      - python
+      - -c
+      - import urllib.request; urllib.request.urlopen('http://127.0.0.1:5102/health')
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: always
+  taskpulse-frontend:
+    build: ./services/frontend_web
+    container_name: taskpulse-frontend
+    ports:
+    - 127.0.0.1:5101:5101
+    environment:
+    - FRONTEND_WEB_PORT=5101
+    - BACKEND_API_URL=http://localhost:5102
+    depends_on:
+      taskpulse-backend:
+        condition: service_healthy
+    restart: always
+  taskpulse-nagios:
+    image: jasonrivers/nagios:4.4.6
+    container_name: taskpulse-nagios
+    ports:
+    - 127.0.0.1:5105:80
+    volumes:
+    - ./nagios/conf.d:/opt/nagios/etc/conf.d:ro
+    restart: always
+volumes:
+  taskpulse-db-data: null

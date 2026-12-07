@@ -1,0 +1,2506 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InfraPilot v4.0 — Production DevOps Control Plane</title>
+  <style>
+    :root[data-theme="dark"] {
+      --bg-app: #0b0f19; --bg-sidebar: #111827; --bg-card: #151e30; --bg-card-hover: #1b273d;
+      --bg-elevated: #1e293b; --bg-input: #0f172a; --bg-terminal: #070b14;
+      --border: #24324a; --border-strong: #334155;
+      --text-main: #f8fafc; --text-secondary: #cbd5e1; --text-muted: #94a3b8;
+      --primary: #3b82f6; --primary-hover: #2563eb; --primary-soft: rgba(59, 130, 246, 0.15);
+      --accent: #06b6d4; --success: #10b981; --success-soft: rgba(16, 185, 129, 0.15);
+      --warning: #f59e0b; --warning-soft: rgba(245, 158, 11, 0.16);
+      --danger: #ef4444; --danger-soft: rgba(239, 68, 68, 0.16);
+      --purple: #8b5cf6; --purple-soft: rgba(139, 92, 246, 0.16);
+      --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.28); --shadow-hover: 0 8px 28px rgba(0, 0, 0, 0.4);
+    }
+    :root[data-theme="light"] {
+      --bg-app: #f1f5f9; --bg-sidebar: #ffffff; --bg-card: #ffffff; --bg-card-hover: #f8fafc;
+      --bg-elevated: #f1f5f9; --bg-input: #ffffff; --bg-terminal: #0f172a;
+      --border: #e2e8f0; --border-strong: #cbd5e1;
+      --text-main: #0f172a; --text-secondary: #334155; --text-muted: #64748b;
+      --primary: #2563eb; --primary-hover: #1d4ed8; --primary-soft: rgba(37, 99, 235, 0.1);
+      --accent: #0891b2; --success: #059669; --success-soft: rgba(5, 150, 105, 0.12);
+      --warning: #d97706; --warning-soft: rgba(217, 119, 6, 0.12);
+      --danger: #dc2626; --danger-soft: rgba(220, 38, 38, 0.12);
+      --purple: #7c3aed; --purple-soft: rgba(124, 58, 237, 0.12);
+      --shadow-card: 0 2px 10px rgba(15, 23, 42, 0.06); --shadow-hover: 0 10px 24px rgba(15, 23, 42, 0.11);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100vh; overflow: hidden;
+      background: var(--bg-app); color: var(--text-main);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 14px; line-height: 1.5; transition: background-color 0.25s ease, color 0.25s ease;
+    }
+    .mono { font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace; }
+
+    @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes pulseGreen { 0% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.6); } 70% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0); } 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); } }
+    @keyframes pulseRed { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65); } 70% { box-shadow: 0 0 0 8px rgba(239, 68, 68, 0); } 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); } }
+    .animate-view { animation: fadeSlideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+    /* PROD Environment Warning Top Strip */
+    .prod-ribbon {
+      display: none; background: linear-gradient(90deg, #dc2626, #b91c1c); color: #fff;
+      font-size: 11.5px; font-weight: 700; text-align: center; padding: 3px 12px; letter-spacing: 0.04em;
+    }
+    body.env-prod .prod-ribbon { display: block; }
+
+    /* Auth & Modal Overlays */
+    .overlay {
+      position: fixed; inset: 0; z-index: 200; background: rgba(7, 11, 20, 0.82);
+      backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center; padding: 20px;
+    }
+    .overlay.hidden { display: none; }
+    .modal-card {
+      width: 100%; max-width: 460px; background: var(--bg-card); border: 1px solid var(--border-strong);
+      border-radius: 14px; padding: 26px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      animation: fadeSlideUp 0.22s ease forwards;
+    }
+    .auth-error {
+      background: var(--danger-soft); border: 1px solid rgba(239, 68, 68, 0.4); color: var(--danger);
+      padding: 9px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; margin-bottom: 12px; display: none;
+    }
+
+    /* Layout */
+    .layout-root {
+      display: grid; grid-template-columns: 266px 1fr; grid-template-rows: 64px 1fr;
+      grid-template-areas: "sidebar header" "sidebar main"; height: 100vh; width: 100vw;
+    }
+    body.env-prod .layout-root { height: calc(100vh - 24px); }
+    .mobile-menu-btn {
+      display: none; align-items: center; justify-content: center; width: 36px; height: 36px;
+      border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-elevated);
+      color: var(--text-main); font-size: 18px; cursor: pointer;
+    }
+    .sidebar-backdrop { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 35; }
+    .sidebar {
+      grid-area: sidebar; background: var(--bg-sidebar); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: 12px; z-index: 40; overflow-y: auto; transition: transform 0.25s ease;
+    }
+    .brand-box { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px 12px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+    .brand-left { display: flex; align-items: center; gap: 10px; }
+    .brand-icon { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg, #2563eb, #06b6d4); color: #fff; font-weight: 800; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+    .brand-title { font-weight: 800; font-size: 16.5px; color: var(--text-main); }
+    .brand-sub { font-size: 11px; color: var(--text-muted); }
+
+    .nav-section-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); padding: 8px 10px 3px; }
+    .nav-btn {
+      display: flex; align-items: center; justify-content: space-between; width: 100%;
+      padding: 7.5px 10px; margin-bottom: 2px; border: 1px solid transparent; border-radius: 8px;
+      background: transparent; color: var(--text-secondary); font-family: inherit; font-size: 12.8px;
+      font-weight: 500; cursor: pointer; text-align: left; transition: all 0.16s ease;
+    }
+    .nav-btn:hover { background: var(--bg-elevated); color: var(--text-main); transform: translateX(2px); }
+    .nav-btn.active { background: var(--primary-soft); color: var(--primary); border-color: rgba(59, 130, 246, 0.3); font-weight: 600; }
+    .nav-btn-left { display: flex; align-items: center; gap: 8px; }
+    .nav-pill { font-size: 10px; font-weight: 600; padding: 1.5px 7px; border-radius: 999px; background: var(--bg-elevated); color: var(--text-secondary); }
+    .nav-pill.danger { background: var(--danger-soft); color: var(--danger); }
+    .nav-pill.super { background: var(--purple-soft); color: var(--purple); }
+
+    .connected-app-widget { margin-top: 8px; padding: 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-elevated); font-size: 12px; }
+    .status-dot-green { width: 9px; height: 9px; border-radius: 50%; background: #10b981; display: inline-block; animation: pulseGreen 2s infinite; }
+    .status-dot-red { width: 9px; height: 9px; border-radius: 50%; background: #ef4444; display: inline-block; animation: pulseRed 1.5s infinite; }
+
+    .top-header {
+      grid-area: header; background: var(--bg-sidebar); border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; padding: 0 18px; gap: 10px; overflow-x: auto;
+    }
+    .header-left { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+    .header-right { display: flex; align-items: center; gap: 7px; flex-wrap: nowrap; }
+    .main-scroll { grid-area: main; overflow-y: auto; padding: 18px 22px 100px; }
+
+    /* Grids, Cards, Inputs, Buttons */
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(275px, 1fr)); gap: 14px; margin-bottom: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; margin-bottom: 16px; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; align-items: end; }
+    .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; box-shadow: var(--shadow-card); transition: transform 0.2s ease, border-color 0.2s ease; }
+    .card.interactive:hover { transform: translateY(-2px); border-color: var(--primary); }
+    .card-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+    .card-title { font-size: 14.5px; font-weight: 700; color: var(--text-main); }
+    .card-subtitle { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .stat-value { font-size: 24px; font-weight: 800; color: var(--text-main); margin: 4px 0; }
+    .empty-state { text-align: center; padding: 28px 18px; border: 1px dashed var(--border-strong); border-radius: 12px; background: var(--bg-card); color: var(--text-muted); margin-bottom: 16px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7.5px 12px;
+      border-radius: 8px; font-family: inherit; font-size: 12.5px; font-weight: 600;
+      border: 1px solid var(--border-strong); background: var(--bg-elevated); color: var(--text-main);
+      cursor: pointer; text-decoration: none; transition: all 0.16s ease; white-space: nowrap;
+    }
+    .btn:hover { transform: translateY(-1px); border-color: var(--primary); }
+    .btn-sm { padding: 4.5px 9px; font-size: 11.8px; border-radius: 6px; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-success { background: var(--success-soft); border-color: rgba(16, 185, 129, 0.4); color: var(--success); }
+    .btn-success:hover { background: var(--success); color: #fff; }
+    .btn-warning { background: var(--warning-soft); border-color: rgba(245, 158, 11, 0.4); color: var(--warning); }
+    .btn-warning:hover { background: var(--warning); color: #fff; }
+    .btn-danger { background: var(--danger-soft); border-color: rgba(239, 68, 68, 0.4); color: var(--danger); }
+    .btn-danger:hover { background: var(--danger); color: #fff; }
+    .btn-purple { background: var(--purple-soft); border-color: rgba(139, 92, 246, 0.4); color: var(--purple); }
+    .btn-purple:hover { background: var(--purple); color: #fff; }
+
+    .badge { display: inline-flex; align-items: center; gap: 5px; padding: 2.5px 8.5px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+    .badge-success { background: var(--success-soft); color: var(--success); }
+    .badge-warning { background: var(--warning-soft); color: var(--warning); }
+    .badge-danger  { background: var(--danger-soft);  color: var(--danger); }
+    .badge-info    { background: var(--primary-soft); color: var(--primary); }
+    .badge-purple  { background: var(--purple-soft);  color: var(--purple); }
+
+    .form-label { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-secondary); margin-bottom: 4px; }
+    .input, .select, .code-editor {
+      width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-strong);
+      background: var(--bg-input); color: var(--text-main); font-family: inherit; font-size: 12.8px; outline: none;
+    }
+    .code-editor { font-family: 'JetBrains Mono', monospace; font-size: 12.2px; line-height: 1.55; min-height: 320px; resize: vertical; background: var(--bg-terminal); color: #e2e8f0; padding: 12px; }
+
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table.clean-table { width: 100%; border-collapse: collapse; text-align: left; }
+    table.clean-table th { padding: 9px 11px; font-size: 10.8px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border); background: var(--bg-elevated); }
+    table.clean-table td { padding: 10px 11px; border-bottom: 1px solid var(--border); color: var(--text-secondary); vertical-align: middle; font-size: 12.8px; }
+    table.clean-table tr:hover td { background: var(--bg-card-hover); }
+
+    /* Service Topology Map */
+    .topo-canvas { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px; padding: 18px; background: var(--bg-elevated); border-radius: 10px; border: 1px solid var(--border); }
+    .topo-node { padding: 12px 16px; border-radius: 10px; background: var(--bg-card); border: 2px solid var(--success); min-width: 170px; text-align: center; box-shadow: var(--shadow-card); }
+    .topo-node.down { border-color: var(--danger); background: var(--danger-soft); }
+    .topo-arrow { font-size: 18px; color: var(--text-muted); font-weight: 700; }
+
+    /* Diff Viewer */
+    .diff-box { background: var(--bg-terminal); border: 1px solid var(--border-strong); border-radius: 8px; padding: 12px; font-family: 'JetBrains Mono', monospace; font-size: 12px; max-height: 220px; overflow-y: auto; margin-top: 10px; white-space: pre-wrap; }
+    .diff-add { color: #34d399; background: rgba(16, 185, 129, 0.12); display: block; }
+    .diff-del { color: #f87171; background: rgba(239, 68, 68, 0.14); display: block; }
+
+    /* File Tree & Permissions */
+    .file-tree-item { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: var(--text-secondary); font-size: 12.2px; cursor: pointer; text-align: left; margin-bottom: 2px; }
+    .file-tree-item:hover { background: var(--bg-elevated); color: var(--text-main); }
+    .file-tree-item.active { background: var(--primary-soft); border-color: rgba(59, 130, 246, 0.35); color: var(--primary); font-weight: 600; }
+    .perm-chip { display: inline-flex; align-items: center; gap: 4px; padding: 3.5px 8px; margin: 2px; border-radius: 6px; font-size: 11px; font-weight: 600; border: 1px solid var(--border-strong); background: var(--bg-elevated); color: var(--text-secondary); cursor: pointer; }
+    .perm-chip.granted { background: var(--success-soft); border-color: rgba(16, 185, 129, 0.45); color: var(--success); }
+
+    /* Tool page tabs */
+    .tool-tabs { display: flex; gap: 4px; margin-bottom: 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+    .tool-tab { padding: 7px 14px; border: none; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: color .18s, border-color .18s; }
+    .tool-tab:hover { color: var(--text-secondary); }
+    .tool-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+    /* Accent button (exec into container) */
+    .btn-accent { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-accent:hover { opacity: .88; }
+
+    /* Command Palette */
+    .cmd-item { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 9px 12px; border: none; border-radius: 8px; background: transparent; color: var(--text-main); font-size: 13px; cursor: pointer; text-align: left; }
+    .cmd-item:hover { background: var(--primary-soft); color: var(--primary); }
+
+    /* Bottom Auto-Opening CLI Drawer */
+    .console-drawer { position: fixed; left: 266px; right: 0; bottom: 0; background: var(--bg-terminal); color: #f8fafc; border-top: 2px solid var(--primary); z-index: 50; box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.45); transition: height 0.28s cubic-bezier(0.16, 1, 0.3, 1), left 0.25s ease; display: flex; flex-direction: column; height: 42px; }
+    .console-drawer.open { height: 330px; }
+    .drawer-bar { height: 42px; min-height: 42px; padding: 0 16px; background: #0f172a; border-bottom: 1px solid #1e293b; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; overflow-x: auto; }
+    .drawer-tabs { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+    .drawer-tab { padding: 4px 10px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: #94a3b8; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .drawer-tab.active { background: rgba(59, 130, 246, 0.22); color: #60a5fa; border-color: rgba(59, 130, 246, 0.45); }
+    .drawer-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; padding: 10px 16px; }
+    .terminal-output { flex: 1; overflow-y: auto; font-family: 'JetBrains Mono', monospace; font-size: 12.2px; line-height: 1.55; color: #e2e8f0; white-space: pre-wrap; margin-bottom: 8px; }
+    .terminal-input-bar { display: flex; align-items: center; gap: 10px; background: #111827; border: 1px solid #334155; border-radius: 8px; padding: 6px 12px; }
+    .terminal-prompt { font-family: 'JetBrains Mono', monospace; font-size: 12.2px; color: #22d3ee; font-weight: 700; white-space: nowrap; }
+    .terminal-input { flex: 1; background: transparent; border: none; color: #fff; font-family: 'JetBrains Mono', monospace; font-size: 12.8px; outline: none; }
+
+    #toast-stack { position: fixed; top: 72px; right: 20px; z-index: 300; display: flex; flex-direction: column; gap: 8px; max-width: 370px; }
+    .toast { background: var(--bg-card); color: var(--text-main); border: 1px solid var(--primary); border-left: 4px solid var(--primary); padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow-hover); font-size: 12.5px; font-weight: 500; animation: fadeSlideUp 0.22s ease forwards; }
+
+    @media (max-width: 1024px) {
+      .layout-root { grid-template-columns: 1fr; grid-template-areas: "header" "main"; }
+      .mobile-menu-btn { display: inline-flex; }
+      .sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: 272px; transform: translateX(-100%); box-shadow: 10px 0 30px rgba(0,0,0,0.5); }
+      .sidebar.mobile-open { transform: translateX(0); }
+      .sidebar-backdrop.mobile-open { display: block; }
+      .console-drawer { left: 0; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .main-scroll { padding: 14px 14px 96px; }
+      .grid-3, .grid-4, .form-grid { grid-template-columns: 1fr; }
+      .console-drawer.open { height: 60vh; }
+    }
+  </style>
+</head>
+<body>
+  <!-- PROD Environment Safety Banner -->
+  <div class="prod-ribbon">⚠️ PRODUCTION ENVIRONMENT ACTIVE — Destructive operations require typed confirmation and are recorded in the Immutable Audit Trail</div>
+
+  <!-- 1. AUTHENTICATION & FIRST-BOOT PASSWORD CHANGE GATE -->
+  <div id="auth-overlay" class="overlay">
+    <div id="auth-login-box" class="modal-card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:18px;">
+        <div class="brand-left">
+          <div class="brand-icon">IP</div>
+          <div><div class="brand-title">InfraPilot v4.0</div><div class="brand-sub">Production DevOps Control Plane</div></div>
+        </div>
+        <button class="btn btn-sm" onclick="toggleThemeMode()" id="auth-theme-btn">☀️ Light</button>
+      </div>
+      <h2 style="font-size:18px;font-weight:700;margin-bottom:4px;">Sign In</h2>
+      <p style="font-size:12.5px;color:var(--text-muted);margin-bottom:14px;">Bootstrap Super Admin: <code class="mono" style="color:var(--primary);font-weight:700;">admin</code> / <code class="mono" style="color:var(--primary);font-weight:700;">admin</code></p>
+      <div id="login-error-box" class="auth-error"></div>
+      <div style="margin-bottom:10px;"><label class="form-label">Username</label><input id="login-username" class="input" value="admin" onkeydown="if(event.key==='Enter') handleLoginSubmit()" /></div>
+      <div style="margin-bottom:16px;"><label class="form-label">Password</label><input id="login-password" type="password" class="input" value="admin" onkeydown="if(event.key==='Enter') handleLoginSubmit()" /></div>
+      <button class="btn btn-primary" style="width:100%;padding:10px;" onclick="handleLoginSubmit()">🔐 Sign In</button>
+    </div>
+
+    <div id="auth-passwd-box" class="modal-card" style="display:none;">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+        <div class="brand-icon">IP</div>
+        <div><div class="brand-title">Change Admin Password</div><div class="brand-sub">Production Security Requirement</div></div>
+      </div>
+      <p style="font-size:12.5px;color:var(--text-secondary);margin-bottom:14px;padding:9px;background:var(--warning-soft);border-radius:8px;border-left:3px solid var(--warning);">Update the default <code class="mono">admin</code> password to unlock the Control Plane.</p>
+      <div id="passwd-error-box" class="auth-error"></div>
+      <div style="margin-bottom:10px;"><label class="form-label">Current Password</label><input id="cp-current-pw" type="password" class="input" value="admin" /></div>
+      <div style="margin-bottom:10px;"><label class="form-label">New Password</label><input id="cp-new-pw" type="password" class="input" placeholder="Min 4 characters" onkeydown="if(event.key==='Enter') handleChangePasswordSubmit()" /></div>
+      <div style="margin-bottom:16px;"><label class="form-label">Confirm Password</label><input id="cp-confirm-pw" type="password" class="input" placeholder="Re-enter password" onkeydown="if(event.key==='Enter') handleChangePasswordSubmit()" /></div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-primary" style="flex:1;padding:10px;" onclick="handleChangePasswordSubmit()">✔ Update &amp; Continue</button>
+        <button id="cp-cancel-btn" class="btn" style="display:none;" onclick="cancelPasswordChangeModal()">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. GLOBAL CTRL+K COMMAND PALETTE MODAL -->
+  <div id="cmd-palette-overlay" class="overlay hidden" onclick="closeCommandPalette()">
+    <div class="modal-card" style="max-width:540px;padding:16px;" onclick="event.stopPropagation();">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+        <input id="cmd-palette-input" class="input mono" placeholder="Type a page, file, tool, or action (e.g. nagios, terraform, secrets, audit)..." oninput="renderCommandPaletteItems(this.value)" />
+        <button class="btn btn-sm" onclick="closeCommandPalette()">Esc</button>
+      </div>
+      <div id="cmd-palette-list" style="max-height:280px;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- 3. TYPED SAFETY CONFIRMATION MODAL (FOR DESTRUCTIVE / PROD ACTIONS) -->
+  <div id="confirm-modal-overlay" class="overlay hidden">
+    <div class="modal-card">
+      <h3 style="color:var(--danger);margin-bottom:6px;" id="confirm-modal-title">⚠️ Confirm Destructive Action</h3>
+      <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;" id="confirm-modal-desc"></p>
+      <label class="form-label">Type <code class="mono" style="color:var(--danger);font-weight:700;">CONFIRM</code> to proceed:</label>
+      <input id="confirm-modal-input" class="input mono" placeholder="Type CONFIRM" style="margin-bottom:14px;" />
+      <div style="display:flex;gap:8px;justify-content:flex-end;">
+        <button class="btn" onclick="closeConfirmModal()">Cancel</button>
+        <button class="btn btn-danger" onclick="executePendingDestructiveAction()">Execute Action</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3.1 LIVE CONTAINER LOGS MODAL -->
+  <div id="docker-logs-modal" class="overlay hidden" onclick="closeDockerLogsModal()">
+    <div class="modal-card" style="max-width:750px;width:90%;padding:18px;" onclick="event.stopPropagation();">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h3 id="log-modal-title" style="margin:0;font-size:16px;">📜 Container Logs</h3>
+        <button class="btn btn-sm" onclick="closeDockerLogsModal()">✕ Close</button>
+      </div>
+      <pre id="log-modal-content" class="code-editor" style="height:340px;overflow-y:auto;background:#090d16;color:#38bdf8;padding:12px;font-size:12px;border-radius:8px;white-space:pre-wrap;"></pre>
+      <div style="display:flex;justify-content:flex-end;margin-top:10px;">
+        <button class="btn btn-sm btn-primary" onclick="closeDockerLogsModal()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3.2 TOOL FILE EDITOR & RUN MODAL -->
+  <div id="tool-file-modal" class="overlay hidden" onclick="closeToolFileModal()">
+    <div class="modal-card" style="max-width:850px;width:95%;padding:20px;" onclick="event.stopPropagation();">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <div>
+          <h3 id="tfm-title" style="margin:0;font-size:16px;">✏️ Edit File</h3>
+          <p id="tfm-subtitle" style="margin:2px 0 0;font-size:12px;color:var(--text-muted);font-family:monospace;"></p>
+        </div>
+        <button class="btn btn-sm" onclick="closeToolFileModal()">✕ Close</button>
+      </div>
+
+      <div style="margin-bottom:10px;" id="tfm-path-row">
+        <label class="form-label">File Path in Workspace:</label>
+        <input id="tfm-path-in" class="input mono" placeholder="path/to/file.ext" />
+      </div>
+
+      <div style="margin-bottom:12px;">
+        <label class="form-label">File Content:</label>
+        <textarea id="tfm-content" class="code-editor" style="height:320px;font-family:'JetBrains Mono',monospace;font-size:12.5px;"></textarea>
+      </div>
+
+      <div id="tfm-diff-box" class="diff-box hidden" style="max-height:160px;margin-bottom:12px;"></div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <button class="btn btn-sm btn-secondary" onclick="previewToolFileDiff()">👁️ Preview Diff</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm" onclick="closeToolFileModal()">Cancel</button>
+          <button class="btn btn-sm btn-primary" onclick="saveToolFileOnly()">💾 Save File</button>
+          <button id="tfm-run-btn" class="btn btn-sm btn-success" onclick="saveToolFileAndRun()">🚀 Save &amp; Run Tool</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3.3 INTERACTIVE POP-UP TUTORIAL MODAL -->
+  <div id="tutorial-modal-overlay" class="overlay hidden" onclick="closeTutorialModal()">
+    <div class="modal-card" style="max-width:920px;width:95%;max-height:86vh;display:flex;flex-direction:column;padding:20px;" onclick="event.stopPropagation();">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:10px;">
+        <div>
+          <h3 style="margin:0;font-size:17px;">📖 InfraPilot v4.0 — Interactive Control Plane Tutorial</h3>
+          <div style="font-size:12px;color:var(--text-muted);" id="tut-step-badge">Step 1 of 8 · Layout, Buttons &amp; Links Guide</div>
+        </div>
+        <button class="btn btn-sm" onclick="closeTutorialModal()">✕ Close</button>
+      </div>
+      <div style="display:flex;gap:14px;flex:1;min-height:0;overflow:hidden;flex-wrap:wrap;">
+        <div id="tut-sidebar" style="width:220px;min-width:200px;display:flex;flex-direction:column;gap:5px;overflow-y:auto;padding-right:4px;"></div>
+        <div id="tut-body" style="flex:1;min-width:280px;overflow-y:auto;padding:4px 8px;background:var(--bg-input);border:1px solid var(--border);border-radius:10px;"></div>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);flex-wrap:wrap;">
+        <button class="btn btn-sm btn-secondary" id="tut-jump-btn" onclick="jumpFromTutorial()">🚀 Open This Section</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-sm" id="tut-prev-btn" onclick="stepTutorial(-1)">← Previous</button>
+          <button class="btn btn-sm btn-primary" id="tut-next-btn" onclick="stepTutorial(1)">Next →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="sidebar-backdrop" class="sidebar-backdrop" onclick="toggleMobileSidebar(false)"></div>
+
+  <!-- 4. MAIN SHELL -->
+  <div class="layout-root">
+    <aside id="app-sidebar" class="sidebar">
+      <div>
+        <div class="brand-box">
+          <div class="brand-left">
+            <div class="brand-icon">IP</div>
+            <div><div class="brand-title">InfraPilot</div><div class="brand-sub">Production Control Plane v4.0</div></div>
+          </div>
+          <button class="mobile-menu-btn" onclick="toggleMobileSidebar(false)">✕</button>
+        </div>
+
+        <div class="nav-section-label">Workspace &amp; GitOps</div>
+        <button class="nav-btn active" id="nav-overview" onclick="navigateTo('overview')"><span class="nav-btn-left"><span>📊</span> <span>Overview &amp; Topology</span></span></button>
+        <button class="nav-btn" id="nav-files" onclick="navigateTo('files')"><span class="nav-btn-left"><span>📂</span> <span>DevOps Files &amp; GitOps</span></span><span class="nav-pill" id="pill-files">0</span></button>
+        <button class="nav-btn" id="nav-secrets" onclick="navigateTo('secrets')"><span class="nav-btn-left"><span>🔑</span> <span>Secrets &amp; .env Vault</span></span><span class="nav-pill" id="pill-secrets">0</span></button>
+
+        <div class="nav-section-label">4 Core DevOps Tools</div>
+        <button class="nav-btn" id="nav-docker" onclick="navigateTo('docker')"><span class="nav-btn-left"><span>🐳</span> <span>Docker &amp; Compose</span></span><span class="nav-pill" id="pill-docker">0</span></button>
+        <button class="nav-btn" id="nav-nagios" onclick="navigateTo('nagios')"><span class="nav-btn-left"><span>📡</span> <span>Nagios &amp; Web UI</span></span><span class="nav-pill" id="pill-nagios">0</span></button>
+        <button class="nav-btn" id="nav-ansible" onclick="navigateTo('ansible')"><span class="nav-btn-left"><span>⚡</span> <span>Ansible (--check / Run)</span></span><span class="nav-pill" id="pill-ansible">0</span></button>
+        <button class="nav-btn" id="nav-terraform" onclick="navigateTo('terraform')"><span class="nav-btn-left"><span>🏗️</span> <span>Terraform HCL &amp; State</span></span><span class="nav-pill" id="pill-terraform">0</span></button>
+
+        <div class="nav-section-label">Governance &amp; Audit</div>
+        <button class="nav-btn" id="nav-incidents" onclick="navigateTo('incidents')"><span class="nav-btn-left"><span>🚨</span> <span>Logs, Warnings &amp; Issues</span></span><span class="nav-pill" id="pill-incidents">0</span></button>
+        <button class="nav-btn" id="nav-audit" onclick="navigateTo('audit')"><span class="nav-btn-left"><span>📋</span> <span>Immutable Audit Log</span></span><span class="nav-pill" id="pill-audit">0</span></button>
+        <button class="nav-btn" id="nav-users" onclick="navigateTo('users')"><span class="nav-btn-left"><span>🔐</span> <span>Users &amp; RBAC Access</span></span><span class="nav-pill super">Super Admin</span></button>
+      </div>
+
+      <!-- Connected App Widget with Green/Red Dot -->
+      <div class="connected-app-widget">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
+          <span style="font-weight:700;color:var(--text-main);" id="sidebar-app-title">No Workspace</span>
+          <button class="btn btn-sm" style="padding:2px 7px;font-size:10.5px;" onclick="navigateTo('overview')">Manage</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;">
+          <span id="sidebar-app-dot" class="status-dot-red"></span>
+          <span id="sidebar-app-status-text" style="font-weight:600;color:var(--danger);">Disconnected</span>
+        </div>
+        <div class="mono" style="font-size:10px;color:var(--text-muted);" id="sidebar-app-subtext">0 DevOps files mounted</div>
+      </div>
+    </aside>
+
+    <!-- TOP HEADER WITH MULTI-WORKSPACE, ENV SWITCHER, CTRL+K & EXTERNAL NAGIOS REDIRECT -->
+    <header class="top-header">
+      <div class="header-left">
+        <button class="mobile-menu-btn" onclick="toggleMobileSidebar(true)">☰</button>
+        <select id="ws-switcher" class="select" style="width:185px;padding:5px 8px;font-size:12px;font-weight:700;" onchange="switchActiveWorkspace(this.value)" aria-label="Workspace">
+          <option value="">No Workspace Connected</option>
+        </select>
+        <select id="env-switcher" class="select" style="width:105px;padding:5px 8px;font-size:12px;font-weight:700;" onchange="switchEnvironment(this.value)" aria-label="Environment">
+          <option value="DEV">🟢 DEV</option>
+          <option value="STAGING">🟡 STAGING</option>
+          <option value="PROD">🔴 PROD</option>
+        </select>
+        <button class="btn btn-sm" onclick="openCommandPalette()">⌘K Search</button>
+      </div>
+
+      <div class="header-right">
+        <a id="header-nagios-link" class="btn btn-sm btn-warning" href="http://localhost/nagios" target="_blank" rel="noopener noreferrer" style="display:none;">📡 Open Nagios Web UI ↗</a>
+        <button class="btn btn-sm btn-accent" onclick="openTutorialModal()" title="Interactive Pop-Up Tutorial">📖 Tutorial</button>
+        <select id="role-select" class="select" style="width:138px;padding:5px 8px;font-size:11.8px;font-weight:600;" onchange="switchUserRole(this.value)" aria-label="Role">
+          <option value="SUPER_ADMIN">👑 Super Admin</option>
+          <option value="ADMIN">🛡️ Admin</option>
+          <option value="DEVELOPER">👨‍💻 Developer</option>
+        </select>
+        <button class="btn btn-sm btn-purple" onclick="openChangePasswordModal()">🔑</button>
+        <button class="btn btn-sm btn-primary" id="theme-toggle-btn" onclick="toggleThemeMode()">☀️ Light</button>
+        <button class="btn btn-sm btn-danger" onclick="handleLogout()">Logout</button>
+      </div>
+    </header>
+
+    <main class="main-scroll" id="main-content"></main>
+  </div>
+
+  <!-- 5. AUTO-OPENING CLI & LOGS DRAWER -->
+  <section id="console-drawer" class="console-drawer">
+    <div class="drawer-bar" onclick="toggleDrawer()">
+      <div class="drawer-tabs" onclick="event.stopPropagation();">
+        <span style="font-weight:700;font-size:12px;color:#fff;margin-right:6px;" onclick="toggleDrawer()">▲ Live Execution CLI &amp; Logs</span>
+        <button class="drawer-tab active" id="dtab-shell" onclick="openDrawerTab('shell')">&gt;_ Output</button>
+        <button class="drawer-tab" id="dtab-logs" onclick="openDrawerTab('logs')">📜 Logs</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;" onclick="event.stopPropagation();">
+        <button class="btn btn-sm" style="background:#1e293b;color:#fff;border-color:#334155;" onclick="clearDrawerTerminal()">Clear</button>
+        <button class="btn btn-sm" style="background:#1e293b;color:#fff;border-color:#334155;" onclick="toggleDrawer()" id="drawer-toggle-label">Expand ▲</button>
+      </div>
+    </div>
+    <div class="drawer-content">
+      <div id="drawer-output" class="terminal-output"></div>
+      <div class="terminal-input-bar">
+        <select id="drawer-target-select" class="select" style="width:170px;font-size:11.5px;padding:3px 6px;background:#090d16;color:#38bdf8;border:1px solid #334155;border-radius:6px;" onchange="updateDrawerPrompt()">
+          <option value="workspace">🖥️ Workspace (Host)</option>
+          <option value="all">📦 All Containers (Broadcast)</option>
+        </select>
+        <span class="terminal-prompt" id="drawer-prompt" style="margin-left:4px;">host$</span>
+        <input id="drawer-input" class="terminal-input" placeholder="Type any command (e.g. docker ps, ls -la, python -V, ps aux, env)..." onkeydown="if(event.key==='Enter') runDrawerCommand()" />
+        <button class="btn btn-sm btn-primary" onclick="runDrawerCommand()">Execute</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="toast-stack"></div>
+
+  <script>
+    // ============================================================================
+    // LIVE BACKEND MODE DETECTION + CLEAN STATE (ZERO HARDCODED DEMO DATA!)
+    // ============================================================================
+    const LIVE_API = (window.location.protocol === 'http:' || window.location.protocol === 'https:');
+
+    const STATE = {
+      theme: 'dark',
+      token: null,
+      currentUser: null,
+      currentRole: 'SUPER_ADMIN',
+      currentPage: 'overview',
+      drawerOpen: false,
+      drawerTab: 'shell',
+
+      workspaces: [],
+      activeWorkspaceId: '',
+      environment: 'DEV',
+
+      files: {},
+      fileBackups: {},
+      selectedFilePath: '',
+      fileCategoryFilter: 'all',
+      lastDiffText: '',
+      gitCommits: [],
+
+      dockerServices: [],
+      dockerContainers: [],
+      dockerImages: [],
+      nagiosChecks: [],
+      nagiosPlugins: [],
+      nagiosCfgFiles: [],
+      nagiosTab: 'checks',
+      ansiblePlaybooks: [],
+      ansibleInventories: [],
+      ansibleRoles: [],
+      ansibleTab: 'playbooks',
+      ansibleDryRun: false,
+      terraformResources: [],
+      terraformState: { serial: 0, resources: [] },
+      tfFiles: [],
+      tfStateData: null,
+      tfOutputs: null,
+      tfTab: 'resources',
+
+      secrets: [],
+      revealSecrets: false,
+      incidents: [],
+      auditEvents: [],
+      logs: [{ ts: 'BOOT', level: 'INFO', source: 'infrapilot.v4', message: `Control Plane initialized (${LIVE_API ? 'Live FastAPI Backend Mode' : 'Interactive Preview Mode'}).` }],
+
+      rbacUsers: [
+        { id: 'usr-admin', username: 'admin', email: 'admin@infrapilot.io', password: 'admin', mustChangePassword: true, role: 'SUPER_ADMIN', permissions: ['files_rw', 'docker_ctrl', 'nagios_ctrl', 'ansible_ctrl', 'terraform_ctrl', 'secrets_rw', 'rbac_manage'] }
+      ],
+
+      pendingConfirmFn: null,
+      shellHistory: ['InfraPilot v4.0.0 Production Console Ready. Press Ctrl+K anytime to open Command Palette.']
+    };
+
+    async function apiCall(path, method = 'GET', body = null) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (STATE.token) headers['Authorization'] = `Bearer ${STATE.token}`;
+      const opts = { method, headers };
+      if (body !== null) opts.body = JSON.stringify(body);
+      const resp = await fetch(path, opts);
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+      return data;
+    }
+
+    function activeWorkspace() {
+      return STATE.workspaces.find(w => w.id === STATE.activeWorkspaceId) || null;
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function renderColorizedDiff(diffText) {
+      if (!diffText) return '<span style="color:var(--text-muted)">(No diff — file unchanged)</span>';
+      return diffText.split('\n').map(l => {
+        const cls = l.startsWith('+') ? 'diff-add' : (l.startsWith('-') ? 'diff-del' : '');
+        return `<span class="${cls}">${escapeHtml(l)}</span>`;
+      }).join('\n');
+    }
+    function timeNow() { return new Date().toLocaleTimeString([], { hour12: false }); }
+
+    function showToast(msg, color = 'var(--primary)') {
+      const st = document.getElementById('toast-stack');
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.style.borderColor = color; el.style.borderLeftColor = color;
+      el.textContent = msg;
+      st.appendChild(el);
+      setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 3600);
+    }
+
+    function recordAudit(action, target, result = 'SUCCESS', details = '') {
+      STATE.auditEvents.unshift({
+        ts: timeNow(),
+        actor: STATE.currentUser ? STATE.currentUser.username : 'admin',
+        role: STATE.currentRole,
+        environment: STATE.environment,
+        action, target, result, details
+      });
+    }
+
+    function streamCli(source, cmd, lines) {
+      const ts = timeNow();
+      STATE.shellHistory.push(`[${ts}] $ ${cmd}\n${lines.join('\n')}`);
+      STATE.logs.push({ ts, level: lines.some(l => l.includes('CRITICAL') || l.includes('ERROR')) ? 'ERROR' : 'INFO', source, message: `${cmd} -> ${lines[lines.length - 1] || 'OK'}` });
+      STATE.drawerTab = 'shell';
+      toggleDrawer(true);
+      syncBadges();
+      renderDrawer();
+    }
+
+    // ============================================================================
+    // AUTHENTICATION (`admin` / `admin` -> MANDATORY PASSWORD CHANGE)
+    // ============================================================================
+    async function handleLoginSubmit() {
+      const u = (document.getElementById('login-username').value || '').trim();
+      const p = document.getElementById('login-password').value || '';
+      const err = document.getElementById('login-error-box');
+      try {
+        if (LIVE_API) {
+          const res = await apiCall('/api/v1/auth/login', 'POST', { username: u, password: p });
+          STATE.token = res.access_token;
+          STATE.currentUser = res.user;
+          STATE.currentRole = res.user.role;
+          if (res.user.must_change_password) {
+            showPasswordChangeScreen(p, false);
+          } else {
+            await hydrateFromLiveBackend();
+            enterDashboard(`Signed in as ${res.user.username}`);
+          }
+          return;
+        }
+      } catch (e) {
+        err.style.display = 'block'; err.textContent = e.message; return;
+      }
+
+      const matched = STATE.rbacUsers.find(x => (x.username.toLowerCase() === u.toLowerCase() || x.email.toLowerCase() === u.toLowerCase()) && x.password === p);
+      if (!matched) { err.style.display = 'block'; err.textContent = 'Invalid credentials. Default login is admin / admin.'; return; }
+      err.style.display = 'none';
+      STATE.currentUser = matched;
+      STATE.currentRole = matched.role;
+      if (matched.mustChangePassword) showPasswordChangeScreen(p, false);
+      else enterDashboard(`Signed in as ${matched.username}`);
+    }
+
+    function showPasswordChangeScreen(curPw, allowCancel) {
+      document.getElementById('auth-overlay').classList.remove('hidden');
+      document.getElementById('auth-login-box').style.display = 'none';
+      document.getElementById('auth-passwd-box').style.display = 'block';
+      document.getElementById('cp-current-pw').value = curPw || '';
+      document.getElementById('cp-new-pw').value = '';
+      document.getElementById('cp-confirm-pw').value = '';
+      document.getElementById('passwd-error-box').style.display = 'none';
+      document.getElementById('cp-cancel-btn').style.display = allowCancel ? 'inline-flex' : 'none';
+    }
+
+    async function handleChangePasswordSubmit() {
+      const cur = document.getElementById('cp-current-pw').value || '';
+      const npw = document.getElementById('cp-new-pw').value || '';
+      const cpw = document.getElementById('cp-confirm-pw').value || '';
+      const err = document.getElementById('passwd-error-box');
+      if (npw.length < 4) { err.style.display = 'block'; err.textContent = 'Password must be at least 4 characters.'; return; }
+      if (npw !== cpw) { err.style.display = 'block'; err.textContent = 'Passwords do not match.'; return; }
+
+      try {
+        if (LIVE_API) {
+          const res = await apiCall('/api/v1/auth/change-password', 'POST', { username: STATE.currentUser.username, current_password: cur, new_password: npw });
+          STATE.token = res.access_token;
+          STATE.currentUser = res.user;
+          await hydrateFromLiveBackend();
+          enterDashboard(`Password updated for "${res.user.username}".`);
+          return;
+        }
+      } catch (e) {
+        err.style.display = 'block'; err.textContent = e.message; return;
+      }
+
+      if (cur !== STATE.currentUser.password) { err.style.display = 'block'; err.textContent = 'Current password is incorrect.'; return; }
+      STATE.currentUser.password = npw;
+      STATE.currentUser.mustChangePassword = false;
+      recordAudit('auth.change_password', STATE.currentUser.username, 'SUCCESS', 'Bootstrap password rotated');
+      enterDashboard(`Password updated for "${STATE.currentUser.username}".`);
+    }
+
+    function openChangePasswordModal() { showPasswordChangeScreen('', true); }
+    function cancelPasswordChangeModal() { document.getElementById('auth-overlay').classList.add('hidden'); }
+    function handleLogout() {
+      STATE.token = null; STATE.currentUser = null;
+      document.getElementById('auth-overlay').classList.remove('hidden');
+      document.getElementById('auth-login-box').style.display = 'block';
+      document.getElementById('auth-passwd-box').style.display = 'none';
+      document.getElementById('login-password').value = '';
+    }
+
+    function enterDashboard(msg) {
+      document.getElementById('auth-overlay').classList.add('hidden');
+      syncBadges();
+      renderPage();
+      streamCli('auth', `infrapilot auth login -u ${STATE.currentUser.username}`, [`[JWT] Authenticated ${STATE.currentUser.username} (${STATE.currentRole})`, `✔ ${msg}`]);
+      showToast(msg, 'var(--success)');
+    }
+
+    // ============================================================================
+    // LIVE BACKEND HYDRATION (WHEN SERVED BY FASTAPI AT http://<host>:8000/)
+    // ============================================================================
+    async function hydrateFromLiveBackend() {
+      if (!LIVE_API || !STATE.token) return;
+      try {
+        STATE.workspaces = await apiCall('/api/v1/workspaces');
+        STATE.rbacUsers = await apiCall('/api/v1/users');
+        STATE.auditEvents = await apiCall('/api/v1/audit');
+        STATE.incidents = await apiCall('/api/v1/incidents');
+        if (STATE.workspaces.length > 0 && !STATE.activeWorkspaceId) {
+          STATE.activeWorkspaceId = STATE.workspaces[0].id;
+        }
+        if (STATE.activeWorkspaceId) await hydrateActiveWorkspace();
+      } catch (e) {
+        showToast(`Backend sync error: ${e.message}`, 'var(--danger)');
+      }
+    }
+
+    async function hydrateActiveWorkspace() {
+      const ws = activeWorkspace();
+      if (!ws) return;
+      STATE.environment = ws.environment || 'DEV';
+      document.body.classList.toggle('env-prod', STATE.environment === 'PROD');
+      if (!LIVE_API) return;
+      const q = `?workspace_id=${encodeURIComponent(ws.id)}`;
+      const fileList = await apiCall(`/api/v1/files${q}`);
+      STATE.files = {};
+      for (const f of fileList.slice(0, 30)) {
+        const fc = await apiCall(`/api/v1/files/content?path=${encodeURIComponent(f.path)}&workspace_id=${encodeURIComponent(ws.id)}`);
+        STATE.files[f.path] = fc.content;
+      }
+      STATE.selectedFilePath = Object.keys(STATE.files)[0] || '';
+      STATE.dockerServices = await apiCall(`/api/v1/docker/services${q}`);
+      try { STATE.dockerContainers = await apiCall(`/api/v1/docker/containers${q}`); } catch { STATE.dockerContainers = []; }
+      const nag = await apiCall(`/api/v1/nagios/checks${q}`);
+      if (nag && nag.nagios_web_url) {
+        ws.nagios_web_url = nag.nagios_web_url;
+      }
+      STATE.nagiosChecks = (nag.checks || []).map(c => ({
+        host: c.host_name || 'host', desc: c.service_description || 'check', endpoint: c._endpoint || '',
+        config_file: c.config_file || '', state: 'OK', output: 'Ready'
+      }));
+      STATE.ansiblePlaybooks = await apiCall(`/api/v1/ansible/playbooks${q}`);
+      const tf = await apiCall(`/api/v1/terraform/resources${q}`);
+      STATE.terraformResources = tf.resources || [];
+      STATE.terraformState = { serial: tf.serial || 0, resources: STATE.terraformResources };
+      STATE.secrets = await apiCall(`/api/v1/secrets${q}&reveal=${STATE.revealSecrets}`);
+      const git = await apiCall(`/api/v1/gitops/status${q}`);
+      STATE.gitCommits = git.commits || [];
+      syncBadges();
+      renderPage();
+    }
+
+    // ============================================================================
+    // WORKSPACE CONNECTION (APP-AGNOSTIC: ANY PATH + NAGIOS WEB URL!)
+    // ============================================================================
+    async function connectNewWorkspace() {
+      const name = (document.getElementById('ws-name-in')?.value || '').trim();
+      const rootPath = (document.getElementById('ws-path-in')?.value || '').trim();
+      const ep = (document.getElementById('ws-ep-in')?.value || '').trim() || 'http://localhost:3000';
+      const nagUrl = (document.getElementById('ws-nagios-in')?.value || 'http://localhost/nagios').trim();
+      const env = document.getElementById('ws-env-in')?.value || 'DEV';
+
+      if (!name || !rootPath) { showToast('Enter an Application Name and Workspace Path.', 'var(--warning)'); return; }
+
+      if (LIVE_API) {
+        try {
+          const ws = await apiCall('/api/v1/workspaces', 'POST', { name, root_path: rootPath, endpoint_url: ep, environment: env, nagios_web_url: nagUrl });
+          STATE.workspaces.unshift(ws);
+          STATE.activeWorkspaceId = ws.id;
+          await hydrateActiveWorkspace();
+          const d = ws.discovered || {};
+          streamCli('workspace', `infrapilot connect "${name}" "${rootPath}"`, [
+            `[Auto-Discovery] Scanned ${rootPath} -> ${d.total_files || 0} files`,
+            `  Docker Compose: ${(d.compose_files || []).join(', ') || 'none'}`,
+            `  Nagios Configs: ${(d.nagios_configs || []).join(', ') || 'none'} (Web UI: ${nagUrl})`,
+            `  Ansible Playbooks: ${(d.ansible_playbooks || []).join(', ') || 'none'}`,
+            `  Terraform Files: ${(d.terraform_files || []).join(', ') || 'none'}`,
+            `✔ Connected "${name}" [${env}]`
+          ]);
+          showToast(`Connected ${name} (${d.total_files || 0} real files discovered)!`, 'var(--success)');
+          return;
+        } catch (e) {
+          showToast(`Connect failed: ${e.message}`, 'var(--danger)');
+          return;
+        }
+      }
+
+      // Preview Mode fallback (mounts user-entered workspace cleanly)
+      const wid = `ws-${Date.now().toString().slice(-4)}`;
+      const wsObj = { id: wid, name, root_path: rootPath, endpoint_url: ep, environment: env, nagios_web_url: nagUrl, status: 'CONNECTED' };
+      STATE.workspaces.unshift(wsObj);
+      STATE.activeWorkspaceId = wid;
+      STATE.environment = env;
+      document.body.classList.toggle('env-prod', env === 'PROD');
+      STATE.files = {
+        'docker-compose.yml': `version: "3.9"\nservices:\n  frontend:\n    image: ${name.toLowerCase().replace(/\s+/g,'-')}/frontend:latest\n    ports:\n      - "5101:5101"\n  backend:\n    image: ${name.toLowerCase().replace(/\s+/g,'-')}/backend:latest\n    ports:\n      - "5102:5102"\n  database:\n    image: postgres:16-alpine\n    ports:\n      - "5103:5103"\n`,
+        'nagios/conf.d/services.cfg': `define service {\n    host_name               frontend\n    service_description     HTTP Frontend Health\n    _endpoint               ${ep}/health\n}\n\ndefine service {\n    host_name               backend\n    service_description     HTTP Backend API Health\n    _endpoint               http://127.0.0.1:5102/health\n}\n`,
+        'ansible/playbooks/remediate.yml': `---\n- name: Remediate ${name}\n  hosts: all\n  tasks:\n    - name: Verify Service Health\n      uri:\n        url: ${ep}/health\n        status_code: 200\n`,
+        'terraform/main.tf': `resource "docker_network" "app_net" {\n  name = "${name.toLowerCase().replace(/\s+/g,'_')}_net"\n}\n`
+      };
+      STATE.selectedFilePath = 'docker-compose.yml';
+      STATE.dockerServices = [
+        { name: 'frontend', image: `${name.toLowerCase().replace(/\s+/g,'-')}/frontend:latest`, ports: ['5101:5101'], replicas: 1, status: 'RUNNING', fault: false },
+        { name: 'backend', image: `${name.toLowerCase().replace(/\s+/g,'-')}/backend:latest`, ports: ['5102:5102'], replicas: 2, status: 'RUNNING', fault: false },
+        { name: 'database', image: 'postgres:16-alpine', ports: ['5103:5103'], replicas: 1, status: 'RUNNING', fault: false }
+      ];
+      STATE.nagiosChecks = [
+        { host: 'frontend', desc: 'HTTP Frontend Health', endpoint: `${ep}/health`, state: 'OK', output: 'HTTP OK: 200 (4.2ms)' },
+        { host: 'backend', desc: 'HTTP Backend API Health', endpoint: 'http://127.0.0.1:5102/health', state: 'OK', output: 'HTTP OK: 200 (5.1ms)' }
+      ];
+      STATE.ansiblePlaybooks = [{ file: 'ansible/playbooks/remediate.yml', name: `Remediate ${name}`, hosts: 'all', lastRun: 'Ready' }];
+      STATE.terraformResources = [{ type: 'docker_network', name: 'app_net', address: 'docker_network.app_net', attributes: { name: `${name.toLowerCase().replace(/\s+/g,'_')}_net` } }];
+      STATE.terraformState = { serial: 1, resources: JSON.parse(JSON.stringify(STATE.terraformResources)) };
+      recordAudit('workspace.connect', name, 'SUCCESS', `path=${rootPath} env=${env} nagios=${nagUrl}`);
+      streamCli('workspace', `infrapilot connect "${name}" "${rootPath}" --env ${env} --nagios-url "${nagUrl}"`, [
+        `[Auto-Discovery] Mounted ${rootPath} -> 4 DevOps config files discovered`,
+        `[Nagios Web UI] Linked native Nagios Dashboard -> ${nagUrl}`,
+        `✔ Connected "${name}" [${env}]`
+      ]);
+      syncBadges();
+      renderPage();
+      showToast(`Connected ${name}!`, 'var(--success)');
+    }
+
+    async function switchActiveWorkspace(wid) {
+      if (!wid) return;
+      STATE.activeWorkspaceId = wid;
+      const ws = activeWorkspace();
+      if (ws) {
+        STATE.environment = ws.environment || 'DEV';
+        document.body.classList.toggle('env-prod', STATE.environment === 'PROD');
+      }
+      if (LIVE_API) await hydrateActiveWorkspace();
+      syncBadges();
+      renderPage();
+    }
+
+    async function switchEnvironment(env) {
+      STATE.environment = env;
+      document.body.classList.toggle('env-prod', env === 'PROD');
+      const ws = activeWorkspace();
+      if (ws) {
+        ws.environment = env;
+        if (LIVE_API) await apiCall(`/api/v1/workspaces/${ws.id}`, 'PATCH', { environment: env });
+      }
+      showToast(`Environment switched to ${env}`, env === 'PROD' ? 'var(--danger)' : 'var(--primary)');
+      renderPage();
+    }
+
+    async function updateNagiosWebUrl() {
+      const ws = activeWorkspace();
+      const url = (document.getElementById('nagios-web-url-in')?.value || '').trim();
+      if (!ws || !url) return;
+      ws.nagios_web_url = url;
+      if (LIVE_API) await apiCall(`/api/v1/workspaces/${ws.id}`, 'PATCH', { nagios_web_url: url });
+      recordAudit('nagios.update_web_url', ws.name, 'SUCCESS', url);
+      syncBadges();
+      renderPage();
+      showToast(`Updated Nagios Web Dashboard URL -> ${url}`, 'var(--success)');
+    }
+
+    // ============================================================================
+    // SAFETY CONFIRMATION MODAL & CTRL+K COMMAND PALETTE
+    // ============================================================================
+    function requestSafeConfirm(title, desc, callback) {
+      STATE.pendingConfirmFn = callback;
+      document.getElementById('confirm-modal-title').textContent = title;
+      document.getElementById('confirm-modal-desc').textContent = desc;
+      document.getElementById('confirm-modal-input').value = '';
+      document.getElementById('confirm-modal-overlay').classList.remove('hidden');
+    }
+
+    function closeConfirmModal() {
+      STATE.pendingConfirmFn = null;
+      document.getElementById('confirm-modal-overlay').classList.add('hidden');
+    }
+
+    function executePendingDestructiveAction() {
+      const val = (document.getElementById('confirm-modal-input').value || '').trim();
+      if (val !== 'CONFIRM') { showToast('You must type CONFIRM in uppercase to proceed.', 'var(--danger)'); return; }
+      const fn = STATE.pendingConfirmFn;
+      closeConfirmModal();
+      if (fn) fn();
+    }
+
+    function openCommandPalette() {
+      document.getElementById('cmd-palette-overlay').classList.remove('hidden');
+      const inp = document.getElementById('cmd-palette-input');
+      inp.value = '';
+      renderCommandPaletteItems('');
+      setTimeout(() => inp.focus(), 40);
+    }
+
+    function closeCommandPalette() { document.getElementById('cmd-palette-overlay').classList.add('hidden'); }
+
+    function renderCommandPaletteItems(q) {
+      const low = (q || '').toLowerCase();
+      const items = [
+        { label: '📊 Go to Overview & Live Service Topology', act: () => navigateTo('overview') },
+        { label: '📂 Open DevOps File Editor & GitOps Diff', act: () => navigateTo('files') },
+        { label: '🔑 Open Encrypted Secrets & .env Vault', act: () => navigateTo('secrets') },
+        { label: '🐳 Open Docker & Compose Control Center', act: () => navigateTo('docker') },
+        { label: '📡 Open Nagios Monitoring & Native Web UI Redirect', act: () => navigateTo('nagios') },
+        { label: '⚡ Open Ansible Playbooks (--check Dry-Run / Live)', act: () => navigateTo('ansible') },
+        { label: '🏗️ Open Terraform HCL & State (Plan / Apply / Destroy)', act: () => navigateTo('terraform') },
+        { label: '📋 Open Immutable Audit Trail', act: () => navigateTo('audit') },
+        { label: '🔐 Open Super Admin Users & RBAC Access', act: () => navigateTo('users') },
+        { label: '▶ Run Live Nagios Active Checks Now', act: () => runNagiosChecks() },
+        { label: '▶ Run Terraform Plan Diff Now', act: () => runTerraformPlan() },
+        ...Object.keys(STATE.files).map(p => ({ label: `📄 Edit File: ${p}`, act: () => { STATE.selectedFilePath = p; navigateTo('files'); } }))
+      ].filter(i => i.label.toLowerCase().includes(low));
+
+      window._cmdActions = items;
+      document.getElementById('cmd-palette-list').innerHTML = items.map((it, idx) =>
+        `<button class="cmd-item" onclick="closeCommandPalette(); window._cmdActions[${idx}].act();">${escapeHtml(it.label)}</button>`
+      ).join('') || '<div style="padding:12px;color:var(--text-muted);">No matching commands.</div>';
+    }
+
+    // ============================================================================
+    // FILE CRUD + DIFF PREVIEW + GITOPS COMMIT
+    // ============================================================================
+    async function previewFileDiff() {
+      const p = STATE.selectedFilePath;
+      const content = document.getElementById('file-code-editor').value;
+      if (LIVE_API) {
+        const res = await apiCall('/api/v1/files/diff', 'POST', { workspace_id: STATE.activeWorkspaceId, path: p, content });
+        STATE.lastDiffText = res.valid ? res.diff : `VALIDATION ERROR: ${res.errors.join('; ')}`;
+      } else {
+        const oldLines = (STATE.files[p] || '').split('\n');
+        const newLines = content.split('\n');
+        const out = [];
+        newLines.forEach((l, i) => {
+          if (oldLines[i] !== l) {
+            if (oldLines[i] !== undefined) out.push(`- ${oldLines[i]}`);
+            out.push(`+ ${l}`);
+          }
+        });
+        STATE.lastDiffText = out.length ? out.join('\n') : '(No changes detected)';
+      }
+      renderPage();
+    }
+
+    async function saveEditedFile() {
+      const p = STATE.selectedFilePath;
+      const content = document.getElementById('file-code-editor').value;
+      try {
+        if (LIVE_API) {
+          await apiCall('/api/v1/files/content', 'PUT', { workspace_id: STATE.activeWorkspaceId, path: p, content });
+          await hydrateActiveWorkspace();
+        } else {
+          STATE.fileBackups[p] = STATE.files[p];
+          STATE.files[p] = content;
+          recordAudit('file.updated', p, 'SUCCESS', `${content.length} bytes`);
+        }
+        STATE.lastDiffText = '';
+        streamCli('files', `infrapilot files write "${p}"`, [`✔ Validated & saved ${p} (.bak backup created)`]);
+        showToast(`Saved ${p}`, 'var(--success)');
+        renderPage();
+      } catch (e) { showToast(e.message, 'var(--danger)'); }
+    }
+
+    async function createNewDevOpsFile() {
+      const p = (document.getElementById('new-file-path')?.value || '').trim();
+      if (!p) return;
+      const tmpl = p.endsWith('.tf') ? 'resource "docker_volume" "data_vol" {\n  name = "app_data"\n}\n' : '---\n- name: New Playbook\n  hosts: all\n  tasks: []\n';
+      if (LIVE_API) {
+        await apiCall('/api/v1/files/content', 'PUT', { workspace_id: STATE.activeWorkspaceId, path: p, content: tmpl });
+        await hydrateActiveWorkspace();
+      } else {
+        STATE.files[p] = tmpl;
+        recordAudit('file.created', p, 'SUCCESS');
+      }
+      STATE.selectedFilePath = p;
+      streamCli('files', `infrapilot files create "${p}"`, [`✔ Created ${p}`]);
+      renderPage();
+    }
+
+    function deleteSelectedFile() {
+      const p = STATE.selectedFilePath;
+      if (!p) return;
+      requestSafeConfirm(`Delete ${p}?`, `This permanently removes "${p}" from the connected workspace.`, async () => {
+        if (LIVE_API) {
+          await apiCall(`/api/v1/files?path=${encodeURIComponent(p)}&workspace_id=${encodeURIComponent(STATE.activeWorkspaceId)}`, 'DELETE');
+          await hydrateActiveWorkspace();
+        } else {
+          delete STATE.files[p];
+          STATE.selectedFilePath = Object.keys(STATE.files)[0] || '';
+          recordAudit('file.deleted', p, 'SUCCESS');
+        }
+        streamCli('files', `infrapilot files delete "${p}"`, [`✔ Deleted ${p}`]);
+        renderPage();
+      });
+    }
+
+    async function commitGitOpsChanges() {
+      const msg = (document.getElementById('gitops-commit-msg')?.value || '').trim() || 'chore: update DevOps config via InfraPilot';
+      if (LIVE_API) {
+        const res = await apiCall('/api/v1/gitops/commit', 'POST', { workspace_id: STATE.activeWorkspaceId, message: msg });
+        await hydrateActiveWorkspace();
+        streamCli('gitops', `git commit -m "${msg}"`, [res.stdout || `✔ Committed ${res.commit_sha}`]);
+      } else {
+        const sha = Math.random().toString(16).slice(2, 9);
+        STATE.gitCommits.unshift({ sha, author: STATE.currentUser.username, date: timeNow(), message: msg });
+        recordAudit('gitops.commit', sha, 'SUCCESS', msg);
+        streamCli('gitops', `git commit -m "${msg}"`, [`[GitOps] Committed ${sha}: ${msg}`]);
+      }
+      renderPage();
+      showToast('GitOps commit recorded!', 'var(--success)');
+    }
+
+    // ============================================================================
+    // SECRETS VAULT + 4 CORE TOOL HANDLERS
+    // ============================================================================
+    async function addVaultSecret() {
+      const k = (document.getElementById('sec-key')?.value || '').trim().toUpperCase();
+      const v = (document.getElementById('sec-val')?.value || '').trim();
+      const d = (document.getElementById('sec-desc')?.value || '').trim();
+      if (!k || !v) { showToast('Enter Key Name and Secret Value.', 'var(--warning)'); return; }
+      if (LIVE_API) {
+        await apiCall('/api/v1/secrets', 'POST', { workspace_id: STATE.activeWorkspaceId, key_name: k, value: v, description: d });
+        await hydrateActiveWorkspace();
+      } else {
+        STATE.secrets = STATE.secrets.filter(s => s.key_name !== k);
+        STATE.secrets.push({ key_name: k, raw: v, value: '••••••••' + v.slice(-3), description: d, updated_by: STATE.currentUser.username });
+        recordAudit('secrets.upsert', k, 'SUCCESS', 'Encrypted in Vault');
+      }
+      streamCli('vault', `infrapilot secrets set ${k} "********"`, [`✔ Encrypted & stored secret ${k} in Vault`]);
+      renderPage();
+    }
+
+    async function toggleRevealSecrets() {
+      if (STATE.currentRole !== 'SUPER_ADMIN') { showToast('Only Super Admin can reveal encrypted secrets!', 'var(--danger)'); return; }
+      STATE.revealSecrets = !STATE.revealSecrets;
+      if (LIVE_API) await hydrateActiveWorkspace();
+      renderPage();
+    }
+
+    async function addDockerService() {
+      const name = (document.getElementById('dk-name')?.value || '').trim();
+      const image = (document.getElementById('dk-image')?.value || 'redis:7-alpine').trim();
+      const port = (document.getElementById('dk-port')?.value || '6379:6379').trim();
+      if (!name) return;
+      if (LIVE_API) {
+        await apiCall('/api/v1/docker/services', 'POST', { workspace_id: STATE.activeWorkspaceId, name, image, port, replicas: 1 });
+        await hydrateActiveWorkspace();
+      } else {
+        STATE.dockerServices.push({ name, image, ports: [port], replicas: 1, status: 'RUNNING', fault: false });
+        recordAudit('docker.add_service', name, 'SUCCESS', image);
+      }
+      streamCli('docker', `infrapilot docker add ${name} --image ${image} --port ${port}`, [`✔ Added ${name} to compose file`]);
+      renderPage();
+    }
+
+    async function scaleDockerService(name, delta) {
+      const s = STATE.dockerServices.find(x => x.name === name);
+      if (!s) return;
+      const next = Math.max(1, (s.replicas || 1) + delta);
+      if (LIVE_API) {
+        await apiCall(`/api/v1/docker/services/${encodeURIComponent(name)}/scale`, 'PATCH', { workspace_id: STATE.activeWorkspaceId, replicas: next });
+        await hydrateActiveWorkspace();
+      } else {
+        s.replicas = next;
+        recordAudit('docker.scale', name, 'SUCCESS', `replicas=${next}`);
+      }
+      streamCli('docker', `infrapilot docker scale ${name} --replicas ${next}`, [`✔ Scaled ${name} to ${next}`]);
+      renderPage();
+    }
+
+    function deleteDockerService(name) {
+      requestSafeConfirm(`Remove Docker service "${name}"?`, `This removes "${name}" from your compose file.`, async () => {
+        if (LIVE_API) {
+          await apiCall(`/api/v1/docker/services/${encodeURIComponent(name)}?workspace_id=${encodeURIComponent(STATE.activeWorkspaceId)}`, 'DELETE');
+          await hydrateActiveWorkspace();
+        } else {
+          STATE.dockerServices = STATE.dockerServices.filter(x => x.name !== name);
+          recordAudit('docker.delete_service', name, 'SUCCESS');
+        }
+        streamCli('docker', `infrapilot docker delete ${name}`, [`✔ Deleted ${name}`]);
+        renderPage();
+      });
+    }
+
+    async function restartDockerService(name) {
+      showToast(`Restarting ${name}...`, 'var(--warning)');
+      if (LIVE_API) {
+        try {
+          const res = await apiCall(`/api/v1/docker/services/${encodeURIComponent(name)}/restart`, 'POST', { workspace_id: STATE.activeWorkspaceId });
+          await hydrateActiveWorkspace();
+          streamCli('docker', `docker restart ${name}`, [`✔ Container ${res.container_name || name} restarted successfully!`]);
+          showToast(`✔ ${name} restarted!`, 'var(--success)');
+        } catch (e) { showToast(e.message, 'var(--danger)'); }
+      } else {
+        streamCli('docker', `docker restart ${name}`, [`✔ Container ${name} restarted!`]);
+        showToast(`✔ ${name} restarted!`, 'var(--success)');
+      }
+      renderPage();
+    }
+
+    async function stopDockerService(name) {
+      showToast(`Stopping ${name}...`, 'var(--warning)');
+      if (LIVE_API) {
+        try {
+          const res = await apiCall(`/api/v1/docker/services/${encodeURIComponent(name)}/stop`, 'POST', { workspace_id: STATE.activeWorkspaceId });
+          await hydrateActiveWorkspace();
+          streamCli('docker', `docker stop ${name}`, [`✔ Container ${name} stopped.`]);
+          showToast(`⏹ ${name} stopped`, 'var(--warning)');
+        } catch (e) { showToast(e.message, 'var(--danger)'); }
+      }
+      renderPage();
+    }
+
+    async function startDockerService(name) {
+      showToast(`Starting ${name}...`, 'var(--info)');
+      if (LIVE_API) {
+        try {
+          const res = await apiCall(`/api/v1/docker/services/${encodeURIComponent(name)}/start`, 'POST', { workspace_id: STATE.activeWorkspaceId });
+          await hydrateActiveWorkspace();
+          streamCli('docker', `docker start ${name}`, [`✔ Container ${name} started.`]);
+          showToast(`▶ ${name} started!`, 'var(--success)');
+        } catch (e) { showToast(e.message, 'var(--danger)'); }
+      }
+      renderPage();
+    }
+
+    async function viewDockerLogs(name) {
+      document.getElementById('log-modal-title').textContent = `📜 Container Logs: ${name}`;
+      document.getElementById('log-modal-content').textContent = 'Fetching logs from Docker Engine API...';
+      document.getElementById('docker-logs-modal').classList.remove('hidden');
+      if (LIVE_API) {
+        try {
+          const res = await apiCall(`/api/v1/docker/services/${encodeURIComponent(name)}/logs?workspace_id=${encodeURIComponent(STATE.activeWorkspaceId)}&tail=100`);
+          document.getElementById('log-modal-content').textContent = res.logs || '(No logs returned)';
+        } catch (e) {
+          document.getElementById('log-modal-content').textContent = `Error loading logs: ${e.message}`;
+        }
+      } else {
+        document.getElementById('log-modal-content').textContent = `INFO: Started ${name} service process.\nINFO: Application startup complete.\nINFO: Uvicorn running on 0.0.0.0 (Press CTRL+C to quit)`;
+      }
+    }
+
+    function closeDockerLogsModal() {
+      document.getElementById('docker-logs-modal').classList.add('hidden');
+    }
+
+    async function applyDockerComposeUp() {
+      showToast('Recreating & applying Docker Compose...', 'var(--info)');
+      if (LIVE_API) {
+        try {
+          const res = await apiCall('/api/v1/docker/compose/up', 'POST', { workspace_id: STATE.activeWorkspaceId });
+          await hydrateActiveWorkspace();
+          streamCli('docker', 'docker compose up -d', [res.stdout || '✔ Recreated & started containers according to compose.yml']);
+          showToast('✔ Applied Docker Compose changes!', 'var(--success)');
+        } catch (e) { showToast(e.message, 'var(--danger)'); }
+      } else {
+        streamCli('docker', 'docker compose up -d', ['✔ Containers reconciled and running.']);
+        showToast('✔ Recreated & running', 'var(--success)');
+      }
+      renderPage();
+    }
+
+    function editTerraformResource(filePath) {
+      STATE.selectedFilePath = filePath || 'terraform/main.tf';
+      STATE.lastDiffText = '';
+      navigateTo('files');
+      showToast(`Navigated to ${STATE.selectedFilePath} for editing`, 'var(--info)');
+    }
+
+    async function autoRemediateIncident(incId) {
+      showToast(`Triggering automated remediation for ${incId}...`, 'var(--warning)');
+      if (LIVE_API) {
+        try {
+          const res = await apiCall(`/api/v1/incidents/${encodeURIComponent(incId)}/remediate`, 'POST', { workspace_id: STATE.activeWorkspaceId });
+          await hydrateActiveWorkspace();
+          streamCli('sre', `remediate incident ${incId}`, [
+            `[Closed-Loop SRE] Executed Playbook -> ${res.playbook_run.playbook}`,
+            res.playbook_run.stdout || '✔ Playbook executed successfully',
+            `✔ Marked ${incId} RESOLVED!`
+          ]);
+          showToast(`✔ Incident ${incId} auto-remediated & resolved!`, 'var(--success)');
+        } catch (e) { showToast(e.message, 'var(--danger)'); }
+      } else {
+        showToast(`✔ Incident ${incId} remediated!`, 'var(--success)');
+      }
+      renderPage();
+    }
+
+    async function addNagiosCheck() {
+      const host = (document.getElementById('ng-host')?.value || 'backend').trim();
+      const desc = (document.getElementById('ng-desc')?.value || '').trim();
+      const ep = (document.getElementById('ng-ep')?.value || '').trim();
+      if (!desc || !ep) return;
+      if (LIVE_API) {
+        await apiCall('/api/v1/nagios/checks', 'POST', { workspace_id: STATE.activeWorkspaceId, host_name: host, service_description: desc, endpoint: ep });
+        await hydrateActiveWorkspace();
+      } else {
+        STATE.nagiosChecks.push({ host, desc, endpoint: ep, state: 'OK', output: 'Ready' });
+        recordAudit('nagios.add_check', desc, 'SUCCESS', ep);
+      }
+      streamCli('nagios', `infrapilot nagios add "${desc}" --endpoint "${ep}"`, [`✔ Added Nagios check "${desc}"`]);
+      renderPage();
+    }
+
+    async function runNagiosChecks() {
+      if (LIVE_API && STATE.activeWorkspaceId) {
+        const res = await apiCall('/api/v1/nagios/run', 'POST', { workspace_id: STATE.activeWorkspaceId });
+        STATE.nagiosChecks = res.results.map(r => ({ host: r.host_name, desc: r.service_description, endpoint: r.endpoint, state: r.state, output: r.output }));
+        STATE.incidents = await apiCall('/api/v1/incidents');
+        streamCli('nagios', 'infrapilot nagios check', res.results.map(r => `[${r.state}] ${r.service_description} -> ${r.output}`));
+        renderPage();
+        return;
+      }
+      const lines = STATE.nagiosChecks.map(c => {
+        c.state = 'OK'; c.output = `HTTP OK: 200 (${(2 + Math.random() * 5).toFixed(1)}ms)`;
+        return `[OK] ${c.desc} -> ${c.output}`;
+      });
+      recordAudit('nagios.run_checks', activeWorkspace()?.name || 'workspace', 'SUCCESS');
+      streamCli('nagios', 'infrapilot nagios check', lines.length ? lines : ['No Nagios checks configured yet.']);
+      renderPage();
+    }
+
+    async function runAnsiblePlaybook(file) {
+      if (LIVE_API) {
+        const res = await apiCall('/api/v1/ansible/run', 'POST', { workspace_id: STATE.activeWorkspaceId, file, check_mode: STATE.ansibleDryRun });
+        streamCli('ansible', `ansible-playbook ${file}${STATE.ansibleDryRun ? ' --check --diff' : ''}`, res.stdout.split('\n'));
+        renderPage();
+        return;
+      }
+      recordAudit(STATE.ansibleDryRun ? 'ansible.run_dry' : 'ansible.run', file, 'SUCCESS');
+      streamCli('ansible', `ansible-playbook ${file}${STATE.ansibleDryRun ? ' --check --diff' : ''}`, [
+        STATE.ansibleDryRun ? '[DRY-RUN --check --diff] No changes applied.' : '[LIVE] Playbook executed.',
+        `PLAY RECAP: ok=2 changed=${STATE.ansibleDryRun ? 0 : 1} failed=0`
+      ]);
+      renderPage();
+    }
+
+    async function addTerraformResource() {
+      const rtype = (document.getElementById('tf-type')?.value || 'docker_volume').trim();
+      const rname = (document.getElementById('tf-name')?.value || '').trim();
+      if (!rname) return;
+      if (LIVE_API) {
+        await apiCall('/api/v1/terraform/resources', 'POST', { workspace_id: STATE.activeWorkspaceId, type: rtype, name: rname, attributes: { name: rname } });
+        await hydrateActiveWorkspace();
+      } else {
+        STATE.terraformResources.push({ type: rtype, name: rname, address: `${rtype}.${rname}`, attributes: { name: rname } });
+        recordAudit('terraform.add_resource', `${rtype}.${rname}`, 'SUCCESS');
+      }
+      streamCli('terraform', `infrapilot terraform add ${rtype}.${rname}`, [`✔ Added ${rtype}.${rname} to .tf`]);
+      renderPage();
+    }
+
+    async function runTerraformPlan() {
+      if (LIVE_API && STATE.activeWorkspaceId) {
+        const res = await apiCall('/api/v1/terraform/plan', 'POST', { workspace_id: STATE.activeWorkspaceId });
+        streamCli('terraform', 'terraform plan', res.stdout.split('\n'));
+        return;
+      }
+      recordAudit('terraform.plan', activeWorkspace()?.name || 'workspace', 'SUCCESS');
+      streamCli('terraform', 'terraform plan', [`Managed resources in HCL: ${STATE.terraformResources.length} | State serial #${STATE.terraformState.serial}`]);
+    }
+
+    async function runTerraformApply() {
+      const doApply = async () => {
+        if (LIVE_API && STATE.activeWorkspaceId) {
+          const res = await apiCall('/api/v1/terraform/apply', 'POST', { workspace_id: STATE.activeWorkspaceId });
+          await hydrateActiveWorkspace();
+          streamCli('terraform', 'terraform apply -auto-approve', res.stdout.split('\n'));
+          return;
+        }
+        STATE.terraformState.serial += 1;
+        STATE.terraformState.resources = JSON.parse(JSON.stringify(STATE.terraformResources));
+        recordAudit('terraform.apply', `serial #${STATE.terraformState.serial}`, 'SUCCESS');
+        streamCli('terraform', 'terraform apply -auto-approve', [`✔ Apply complete! Serial #${STATE.terraformState.serial}`]);
+        renderPage();
+      };
+      if (STATE.environment === 'PROD') {
+        requestSafeConfirm('Apply Terraform in PROD?', 'You are in the PROD environment. Confirm applying Terraform state changes.', doApply);
+      } else {
+        await doApply();
+      }
+    }
+
+    function runTerraformDestroy() {
+      requestSafeConfirm('Destroy All Terraform Resources?', 'This tears down managed resources in terraform.tfstate.', async () => {
+        if (LIVE_API && STATE.activeWorkspaceId) {
+          const res = await apiCall('/api/v1/terraform/destroy', 'POST', { workspace_id: STATE.activeWorkspaceId });
+          await hydrateActiveWorkspace();
+          streamCli('terraform', 'terraform destroy -auto-approve', [res.stdout]);
+        } else {
+          STATE.terraformState.serial += 1;
+          STATE.terraformState.resources = [];
+          recordAudit('terraform.destroy', activeWorkspace()?.name || 'workspace', 'SUCCESS');
+          streamCli('terraform', 'terraform destroy -auto-approve', [`✔ Destroy complete! Serial #${STATE.terraformState.serial}`]);
+          renderPage();
+        }
+      });
+    }
+
+    // ============================================================================
+    // NAVIGATION, DRAWER & PAGE RENDERERS
+    // ============================================================================
+    function toggleMobileSidebar(f = null) {
+      const sb = document.getElementById('app-sidebar'), bd = document.getElementById('sidebar-backdrop');
+      const o = f !== null ? f : !sb.classList.contains('mobile-open');
+      sb.classList.toggle('mobile-open', o); bd.classList.toggle('mobile-open', o);
+    }
+    function toggleThemeMode() {
+      STATE.theme = STATE.theme === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', STATE.theme);
+      const b = document.getElementById('theme-toggle-btn'); if (b) b.textContent = STATE.theme === 'dark' ? '☀️ Light' : '🌙 Dark';
+      const ab = document.getElementById('auth-theme-btn'); if (ab) ab.textContent = STATE.theme === 'dark' ? '☀️ Light' : '🌙 Dark';
+    }
+    function switchUserRole(r) { STATE.currentRole = r; renderPage(); }
+    function toggleDrawer(f = null) {
+      STATE.drawerOpen = f !== null ? f : !STATE.drawerOpen;
+      document.getElementById('console-drawer').classList.toggle('open', STATE.drawerOpen);
+      document.getElementById('drawer-toggle-label').textContent = STATE.drawerOpen ? 'Minimize ▼' : 'Expand ▲';
+      renderDrawer();
+    }
+    function openDrawerTab(t) { STATE.drawerTab = t; toggleDrawer(true); }
+    function clearDrawerTerminal() { if (STATE.drawerTab === 'shell') STATE.shellHistory = []; else STATE.logs = []; renderDrawer(); }
+    function renderDrawer() {
+      const box = document.getElementById('drawer-output');
+      if (!box) return;
+      box.textContent = STATE.drawerTab === 'shell'
+        ? STATE.shellHistory.join('\n\n')
+        : STATE.logs.map(l => `${l.ts} [${l.level}] [${l.source}] ${l.message}`).join('\n');
+      box.scrollTop = box.scrollHeight;
+    }
+    let CURRENT_TOOL_MODAL_MODE = 'edit';
+    let CURRENT_TOOL_MODAL_TOOL = 'docker';
+    let CURRENT_TOOL_MODAL_RUN_FN = null;
+
+    async function openToolFileEditor(filePath, toolType, runCallback, runButtonLabel = '🚀 Save & Run Tool') {
+      CURRENT_TOOL_MODAL_MODE = 'edit';
+      CURRENT_TOOL_MODAL_TOOL = toolType;
+      CURRENT_TOOL_MODAL_RUN_FN = runCallback;
+
+      document.getElementById('tfm-title').textContent = `✏️ Edit ${toolType.toUpperCase()} File`;
+      document.getElementById('tfm-subtitle').textContent = filePath;
+      document.getElementById('tfm-path-row').style.display = 'none';
+      document.getElementById('tfm-path-in').value = filePath;
+      document.getElementById('tfm-run-btn').textContent = runButtonLabel;
+      document.getElementById('tfm-diff-box').classList.add('hidden');
+
+      let content = STATE.files[filePath] || '';
+      if (LIVE_API && STATE.activeWorkspaceId) {
+        try {
+          const fc = await apiCall(`/api/v1/files/content?path=${encodeURIComponent(filePath)}&workspace_id=${encodeURIComponent(STATE.activeWorkspaceId)}`);
+          content = fc.content || '';
+          STATE.files[filePath] = content;
+        } catch (e) {
+          console.error(e);
+        }
+      }
+      document.getElementById('tfm-content').value = content;
+      document.getElementById('tool-file-modal').classList.remove('hidden');
+    }
+
+    function openToolFileCreator(toolType, defaultPath, templateContent, runCallback, runButtonLabel = '🚀 Save & Run Tool') {
+      CURRENT_TOOL_MODAL_MODE = 'create';
+      CURRENT_TOOL_MODAL_TOOL = toolType;
+      CURRENT_TOOL_MODAL_RUN_FN = runCallback;
+
+      document.getElementById('tfm-title').textContent = `➕ Add New ${toolType.toUpperCase()} File`;
+      document.getElementById('tfm-subtitle').textContent = 'Create a new configuration or script in this workspace';
+      document.getElementById('tfm-path-row').style.display = 'block';
+      document.getElementById('tfm-path-in').value = defaultPath;
+      document.getElementById('tfm-content').value = templateContent;
+      document.getElementById('tfm-run-btn').textContent = runButtonLabel;
+      document.getElementById('tfm-diff-box').classList.add('hidden');
+      document.getElementById('tool-file-modal').classList.remove('hidden');
+    }
+
+    function closeToolFileModal() {
+      document.getElementById('tool-file-modal').classList.add('hidden');
+    }
+
+    async function previewToolFileDiff() {
+      const p = document.getElementById('tfm-path-in').value.trim();
+      const content = document.getElementById('tfm-content').value;
+      if (!p) return;
+      if (LIVE_API && STATE.activeWorkspaceId) {
+        const res = await apiCall('/api/v1/files/diff', 'POST', { workspace_id: STATE.activeWorkspaceId, path: p, content });
+        const box = document.getElementById('tfm-diff-box');
+        box.classList.remove('hidden');
+        box.innerHTML = renderColorizedDiff(res.diff);
+      }
+    }
+
+    async function saveToolFileOnly() {
+      const p = document.getElementById('tfm-path-in').value.trim();
+      const content = document.getElementById('tfm-content').value;
+      if (!p) { showToast('File path cannot be empty', 'var(--danger)'); return false; }
+      try {
+        if (LIVE_API && STATE.activeWorkspaceId) {
+          await apiCall('/api/v1/files/content', 'PUT', { workspace_id: STATE.activeWorkspaceId, path: p, content });
+          await hydrateActiveWorkspace();
+        } else {
+          STATE.files[p] = content;
+        }
+        showToast(`Saved ${p} successfully!`, 'var(--success)');
+        closeToolFileModal();
+        renderPage();
+        return true;
+      } catch (e) {
+        showToast(`Error saving file: ${e.message}`, 'var(--danger)');
+        return false;
+      }
+    }
+
+    async function saveToolFileAndRun() {
+      const ok = await saveToolFileOnly();
+      if (!ok) return;
+      if (typeof CURRENT_TOOL_MODAL_RUN_FN === 'function') {
+        setTimeout(() => {
+          CURRENT_TOOL_MODAL_RUN_FN();
+        }, 300);
+      }
+    }
+
+    function updateDrawerPrompt() {
+      const tgt = document.getElementById('drawer-target-select')?.value || 'workspace';
+      const p = document.getElementById('drawer-prompt');
+      if (p) p.textContent = tgt === 'workspace' ? 'host$' : `${tgt}$`;
+    }
+
+    // ── CLI command history state ──────────────────────────────────────────────
+    STATE._cliHistoryBuf = [];    // array of past commands
+    STATE._cliHistoryIdx = -1;   // -1 = not browsing
+    STATE._cliCwdMap    = {};    // per-target CWD tracking
+
+    async function runDrawerCommand() {
+      const inp = document.getElementById('drawer-input');
+      const cmd = (inp.value || '').strip ? (inp.value || '').trim() : (inp.value || '').trim();
+      if (!cmd) return;
+      inp.value = '';
+      const target = document.getElementById('drawer-target-select')?.value || 'workspace';
+      STATE._cliHistoryBuf.unshift(cmd);
+      if (STATE._cliHistoryBuf.length > 100) STATE._cliHistoryBuf.pop();
+      STATE._cliHistoryIdx = -1;
+
+      // Handle `cd` locally to track CWD per target
+      if (/^cd(\s|$)/.test(cmd)) {
+        const dir = cmd.slice(2).trim() || '~';
+        STATE._cliCwdMap[target] = dir;
+        const ts2 = timeNow();
+        STATE.shellHistory.push(`[${ts2}] [${target}] $ ${cmd}\n[cwd updated to ${dir} — next commands will run in this directory]`);
+        renderDrawer();
+        return;
+      }
+
+      toggleDrawer(true);
+      const ts = timeNow();
+      STATE.shellHistory.push(`[${ts}] [${target}] $ ${cmd}\n⟳ Running...`);
+      renderDrawer();
+
+      if (LIVE_API && STATE.activeWorkspaceId) {
+        try {
+          const res = await apiCall('/api/v1/cli/exec', 'POST', {
+            workspace_id: STATE.activeWorkspaceId,
+            target,
+            command: cmd,
+            cwd: STATE._cliCwdMap[target] || null,
+          });
+          const stdout = (res.stdout || '').trimEnd();
+          const stderr = (res.stderr || '').trimEnd();
+          const combined = [stdout, stderr ? `\x1b[31m${stderr}\x1b[0m` : ''].filter(Boolean).join('\n') || '(Process completed — no output)';
+          const foot = `\n\x1b[2m[Exit Code: ${res.exit_code} | ${res.duration_ms}ms]\x1b[0m`;
+          STATE.shellHistory[STATE.shellHistory.length - 1] = `[${ts}] [${target}] $ ${cmd}\n${combined}${foot}`;
+          renderDrawer();
+          recordAudit('cli.exec', target, res.exit_code === 0 ? 'SUCCESS' : 'FAILED', cmd);
+          return;
+        } catch (err) {
+          STATE.shellHistory[STATE.shellHistory.length - 1] = `[${ts}] [${target}] $ ${cmd}\nError: ${err.message}`;
+          renderDrawer();
+          return;
+        }
+      }
+      STATE.shellHistory[STATE.shellHistory.length - 1] = `[${ts}] [${target}] $ ${cmd}\nExecuted "${cmd}" -> exit_code=0`;
+      renderDrawer();
+    }
+
+    // Up/Down arrow history navigation in CLI input
+    document.addEventListener('DOMContentLoaded', () => {
+      const inp = document.getElementById('drawer-input');
+      if (inp) {
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            const h = STATE._cliHistoryBuf;
+            if (!h.length) return;
+            STATE._cliHistoryIdx = Math.min(STATE._cliHistoryIdx + 1, h.length - 1);
+            inp.value = h[STATE._cliHistoryIdx] || '';
+          } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            STATE._cliHistoryIdx = Math.max(STATE._cliHistoryIdx - 1, -1);
+            inp.value = STATE._cliHistoryIdx >= 0 ? (STATE._cliHistoryBuf[STATE._cliHistoryIdx] || '') : '';
+          }
+        });
+      }
+    });
+
+    function syncBadges() {
+      document.getElementById('pill-files').textContent = String(Object.keys(STATE.files).length);
+      document.getElementById('pill-secrets').textContent = String(STATE.secrets.length);
+      document.getElementById('pill-docker').textContent = String(STATE.dockerServices.length);
+      document.getElementById('pill-nagios').textContent = String(STATE.nagiosChecks.length);
+      document.getElementById('pill-ansible').textContent = String(STATE.ansiblePlaybooks.length);
+      document.getElementById('pill-terraform').textContent = String(STATE.terraformResources.length);
+      document.getElementById('pill-audit').textContent = String(STATE.auditEvents.length);
+      document.getElementById('pill-incidents').textContent = String(STATE.incidents.filter(i => i.status === 'OPEN').length);
+
+      const wsSel = document.getElementById('ws-switcher');
+      wsSel.innerHTML = STATE.workspaces.length === 0
+        ? '<option value="">No Workspace Connected</option>'
+        : STATE.workspaces.map(w => `<option value="${w.id}" ${w.id === STATE.activeWorkspaceId ? 'selected' : ''}>${escapeHtml(w.name)} [${w.environment}]</option>`).join('');
+      document.getElementById('env-switcher').value = STATE.environment;
+
+      const ws = activeWorkspace();
+      const nagLink = document.getElementById('header-nagios-link');
+      if (ws) {
+        document.getElementById('sidebar-app-title').textContent = ws.name;
+        document.getElementById('sidebar-app-dot').className = 'status-dot-green';
+        document.getElementById('sidebar-app-status-text').textContent = `Connected [${ws.environment}]`;
+        document.getElementById('sidebar-app-status-text').style.color = 'var(--success)';
+        document.getElementById('sidebar-app-subtext').textContent = `${Object.keys(STATE.files).length} DevOps files mounted`;
+        nagLink.href = ws.nagios_web_url || 'http://localhost/nagios';
+        nagLink.style.display = 'inline-flex';
+      } else {
+        document.getElementById('sidebar-app-title').textContent = 'No Workspace';
+        document.getElementById('sidebar-app-dot').className = 'status-dot-red';
+        document.getElementById('sidebar-app-status-text').textContent = 'Disconnected';
+        document.getElementById('sidebar-app-status-text').style.color = 'var(--danger)';
+        document.getElementById('sidebar-app-subtext').textContent = '0 DevOps files mounted';
+        nagLink.style.display = 'none';
+      }
+
+      // Populate CLI Drawer Target Selector with All Running Containers
+      const tgtSel = document.getElementById('drawer-target-select');
+      if (tgtSel) {
+        const cur = tgtSel.value;
+        const opts = ['<option value="workspace">🖥️ Workspace (Host)</option>', '<option value="all">📦 All Containers (Broadcast)</option>'];
+        const seen = new Set();
+        for (const s of STATE.dockerServices) {
+          const cn = s.container_name || s.name;
+          if (!seen.has(cn)) {
+            seen.add(cn);
+            opts.push(`<option value="${escapeHtml(cn)}">📦 ${escapeHtml(cn)} (${escapeHtml(s.status)})</option>`);
+          }
+        }
+        for (const c of (STATE.dockerContainers || [])) {
+          const cn = c.name || c.id;
+          if (cn && !seen.has(cn)) {
+            seen.add(cn);
+            opts.push(`<option value="${escapeHtml(cn)}">🐳 ${escapeHtml(cn)} (${escapeHtml((c.state || 'unknown').toUpperCase())})</option>`);
+          }
+        }
+        tgtSel.innerHTML = opts.join('');
+        if (cur && [...tgtSel.options].some(o => o.value === cur)) tgtSel.value = cur;
+        updateDrawerPrompt();
+      }
+    }
+
+    function navigateTo(page) {
+      STATE.currentPage = page;
+      toggleMobileSidebar(false);
+      ['overview', 'files', 'secrets', 'docker', 'nagios', 'ansible', 'terraform', 'incidents', 'audit', 'users'].forEach(p => {
+        const el = document.getElementById(`nav-${p}`);
+        if (el) el.classList.toggle('active', p === page);
+      });
+      renderPage();
+    }
+
+    function renderPage() {
+      const root = document.getElementById('main-content');
+      if (!root) return;
+      let html = '';
+      if (STATE.currentPage === 'overview') html = renderOverview();
+      else if (STATE.currentPage === 'files') html = renderFiles();
+      else if (STATE.currentPage === 'secrets') html = renderSecrets();
+      else if (STATE.currentPage === 'docker') html = renderDocker();
+      else if (STATE.currentPage === 'nagios') html = renderNagios();
+      else if (STATE.currentPage === 'ansible') html = renderAnsible();
+      else if (STATE.currentPage === 'terraform') html = renderTerraform();
+      else if (STATE.currentPage === 'incidents') html = renderIncidents();
+      else if (STATE.currentPage === 'audit') html = renderAudit();
+      else if (STATE.currentPage === 'users') html = renderUsers();
+      root.innerHTML = `<div class="animate-view">${html}</div>`;
+    }
+
+    function renderOverview() {
+      const ws = activeWorkspace();
+      const topoHtml = STATE.dockerServices.length === 0
+        ? '<div style="color:var(--text-muted);font-size:13px;">Connect any application workspace below to auto-generate its Live Service Topology Map.</div>'
+        : STATE.dockerServices.map((s, idx) => `
+            <div class="topo-node ${s.status !== 'RUNNING' ? 'down' : ''}">
+              <div style="font-weight:700;font-size:13.5px;">${escapeHtml(s.name)}</div>
+              <div class="mono" style="font-size:11px;color:var(--text-muted);">${escapeHtml((s.ports || []).join(', '))}</div>
+              <span class="badge ${s.status === 'RUNNING' ? 'badge-success' : 'badge-danger'}" style="margin-top:6px;">${escapeHtml(s.status)}</span>
+            </div>
+            ${idx < STATE.dockerServices.length - 1 ? '<span class="topo-arrow">→</span>' : ''}
+          `).join('');
+
+      return `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🚀 Connect Any Application Workspace (App-Agnostic Auto-Discovery)</div>
+              <div class="card-subtitle">Enter ANY local project directory — InfraPilot recursively discovers Docker, Nagios, Ansible &amp; Terraform files automatically</div>
+            </div>
+            ${ws ? `<div style="display:flex;gap:8px;"><a class="btn btn-sm btn-warning" href="${escapeHtml(ws.nagios_web_url)}" target="_blank" rel="noopener noreferrer">📡 Open Nagios Web UI ↗</a><a class="btn btn-sm btn-primary" href="${escapeHtml(ws.endpoint_url)}" target="_blank" rel="noopener noreferrer">🌐 Open App ↗</a></div>` : ''}
+          </div>
+          <div class="form-grid">
+            <div><label class="form-label">Application Name</label><input id="ws-name-in" class="input" placeholder="e.g. TaskPulse or NearMart" /></div>
+            <div><label class="form-label">Directory Path on Disk</label><input id="ws-path-in" class="input mono" placeholder="e.g. ../demo_taskpulse_app" /></div>
+            <div><label class="form-label">App Endpoint URL</label><input id="ws-ep-in" class="input mono" placeholder="http://127.0.0.1:5101" /></div>
+            <div><label class="form-label">Nagios Web UI URL</label><input id="ws-nagios-in" class="input mono" value="http://localhost/nagios" /></div>
+            <div><label class="form-label">Environment</label><select id="ws-env-in" class="select"><option value="DEV">DEV</option><option value="STAGING">STAGING</option><option value="PROD">PROD</option></select></div>
+            <button class="btn btn-primary" onclick="connectNewWorkspace()">+ Connect &amp; Auto-Discover</button>
+          </div>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div><div class="card-title">🗺️ Live Service Topology Map</div><div class="card-subtitle">Real-time health &amp; dependency view across your connected workspace microservices</div></div>
+            <button class="btn btn-sm btn-success" onclick="runNagiosChecks()">▶ Refresh Nagios Health</button>
+          </div>
+          <div class="topo-canvas">${topoHtml}</div>
+        </div>
+      `;
+    }
+
+    function renderFiles() {
+      const paths = Object.keys(STATE.files).sort();
+      if (!STATE.selectedFilePath && paths.length) STATE.selectedFilePath = paths[0];
+      const cur = STATE.selectedFilePath ? (STATE.files[STATE.selectedFilePath] || '') : '';
+      const diffHtml = STATE.lastDiffText
+        ? `<div class="diff-box">${STATE.lastDiffText.split('\n').map(l => `<span class="${l.startsWith('+') ? 'diff-add' : (l.startsWith('-') ? 'diff-del' : '')}">${escapeHtml(l)}</span>`).join('')}</div>`
+        : '';
+
+      return `
+        <div class="card" style="margin-bottom:14px;">
+          <div class="form-grid">
+            <div><label class="form-label">Create New DevOps File</label><input id="new-file-path" class="input mono" placeholder="e.g. terraform/storage.tf or ansible/playbooks/fix.yml" /></div>
+            <button class="btn btn-primary" onclick="createNewDevOpsFile()">+ Create File</button>
+            <div><label class="form-label">GitOps Commit Message</label><input id="gitops-commit-msg" class="input" placeholder="feat: update DevOps config" /></div>
+            <button class="btn btn-success" onclick="commitGitOpsChanges()">🌿 GitOps Commit</button>
+          </div>
+        </div>
+
+        ${paths.length === 0 ? '<div class="empty-state">No workspace connected. Connect any app on Overview to browse &amp; edit its real DevOps files.</div>' : `
+          <div class="grid-2" style="grid-template-columns: 270px 1fr;">
+            <div class="card">
+              <div class="card-title" style="margin-bottom:8px;">Discovered Files (${paths.length})</div>
+              <div style="max-height:420px;overflow-y:auto;">
+                ${paths.map(p => `<button class="file-tree-item ${p === STATE.selectedFilePath ? 'active' : ''}" onclick="STATE.selectedFilePath='${escapeHtml(p)}'; STATE.lastDiffText=''; renderPage();"><span class="mono" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p)}</span></button>`).join('')}
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title mono">${escapeHtml(STATE.selectedFilePath)}</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button class="btn btn-sm" onclick="previewFileDiff()">🔍 Preview Diff</button>
+                  <button class="btn btn-sm btn-primary" onclick="saveEditedFile()">💾 Save &amp; Validate</button>
+                  <button class="btn btn-sm btn-danger" onclick="deleteSelectedFile()">🗑️ Delete</button>
+                </div>
+              </div>
+              <textarea id="file-code-editor" class="code-editor">${escapeHtml(cur)}</textarea>
+              ${diffHtml}
+            </div>
+          </div>
+        `}
+      `;
+    }
+
+    function renderSecrets() {
+      return `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div><div class="card-title">🔑 Encrypted Secrets &amp; .env Vault</div><div class="card-subtitle">PBKDF2 + HMAC-SHA256 encrypted at rest; masked by default</div></div>
+            <button class="btn btn-sm btn-purple" onclick="toggleRevealSecrets()">${STATE.revealSecrets ? '🙈 Mask Values' : '👁️ Super Admin Reveal'}</button>
+          </div>
+          <div class="form-grid">
+            <div><label class="form-label">Secret Key</label><input id="sec-key" class="input mono" placeholder="NAGIOS_API_TOKEN" /></div>
+            <div><label class="form-label">Secret Value</label><input id="sec-val" type="password" class="input mono" placeholder="Enter secret..." /></div>
+            <div><label class="form-label">Description</label><input id="sec-desc" class="input" placeholder="Used by Nagios / Ansible" /></div>
+            <button class="btn btn-primary" onclick="addVaultSecret()">+ Encrypt &amp; Store</button>
+          </div>
+        </div>
+        <div class="card">
+          <div class="table-wrap"><table class="clean-table">
+            <thead><tr><th>Key</th><th>Value</th><th>Description</th><th>Updated By</th></tr></thead>
+            <tbody>${STATE.secrets.map(s => `<tr><td class="mono" style="font-weight:700;">${escapeHtml(s.key_name)}</td><td class="mono">${escapeHtml(STATE.revealSecrets && s.raw ? s.raw : s.value)}</td><td>${escapeHtml(s.description)}</td><td class="mono">${escapeHtml(s.updated_by)}</td></tr>`).join('') || '<tr><td colspan="4" style="text-align:center;padding:18px;color:var(--text-muted);">0 Encrypted Secrets Stored.</td></tr>'}</tbody>
+          </table></div>
+        </div>
+      `;
+    }
+
+    // ── Docker images loaded lazily ──────────────────────────────────────────
+    async function loadDockerImages() {
+      if (!LIVE_API) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const imgs = await apiCall(`/api/v1/docker/images?workspace_id=${encodeURIComponent(ws.id)}`);
+        STATE.dockerImages = Array.isArray(imgs) ? imgs : (imgs.images || []);
+        renderPage();
+      } catch(e) { showToast('Images load failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function pullDockerImage() {
+      const ref = (document.getElementById('dk-pull-ref')?.value || '').trim();
+      if (!ref) { showToast('Enter image:tag to pull', 'var(--warning)'); return; }
+      showToast('Pulling ' + ref + '…', 'var(--accent)');
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall('/api/v1/docker/images/pull', 'POST', { image: ref, workspace_id: ws.id });
+        showToast(r.output || 'Pull complete', 'var(--success)');
+        await loadDockerImages();
+      } catch(e) { showToast('Pull failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function removeDockerImage(id) {
+      if (!confirm('Remove image ' + id + '?')) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        await apiCall(`/api/v1/docker/images/${encodeURIComponent(id)}`, 'DELETE');
+        showToast('Image removed', 'var(--success)');
+        await loadDockerImages();
+      } catch(e) { showToast('Remove failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function inspectDockerContainer(name) {
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall(`/api/v1/docker/inspect/${encodeURIComponent(name)}?workspace_id=${encodeURIComponent(ws.id)}`);
+        openOutputModal('🔍 Inspect: ' + name, '<pre class="mono" style="font-size:11px;white-space:pre-wrap;">' + escapeHtml(JSON.stringify(r, null, 2)) + '</pre>');
+      } catch(e) { showToast('Inspect failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function dockerComposeDown() {
+      if (!confirm('Run docker compose down? All containers will stop.')) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      showToast('Running compose down…', 'var(--warning)');
+      try {
+        const r = await apiCall('/api/v1/docker/compose/down', 'POST', { workspace_id: ws.id });
+        openOutputModal('🔽 Compose Down', '<pre class="mono" style="font-size:11px;">' + escapeHtml(r.output || r.stdout || '') + '</pre>');
+        STATE.dockerServices = await apiCall(`/api/v1/docker/services?workspace_id=${encodeURIComponent(ws.id)}`);
+        renderPage();
+      } catch(e) { showToast('Compose down failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function dockerComposeBuild() {
+      showToast('Building images…', 'var(--accent)');
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall('/api/v1/docker/compose/build', 'POST', { workspace_id: ws.id });
+        openOutputModal('🔨 Compose Build', '<pre class="mono" style="font-size:11px;">' + escapeHtml(r.output || r.stdout || '') + '</pre>');
+      } catch(e) { showToast('Build failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    function execInContainer(name) {
+      STATE._cliTarget = name;
+      const sel = document.getElementById('drawer-target-select');
+      if (sel) { sel.value = name; updateDrawerPrompt(); }
+      toggleDrawer(true);
+      const inp = document.getElementById('cli-input');
+      if (inp) { inp.focus(); }
+    }
+
+    function openOutputModal(title, bodyHtml) {
+      let m = document.getElementById('_out_modal');
+      if (!m) {
+        m = document.createElement('div');
+        m.id = '_out_modal';
+        m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:9000;display:flex;align-items:center;justify-content:center;';
+        m.innerHTML = `<div style="background:var(--bg-elevated);border:1px solid var(--border);border-radius:12px;padding:24px;max-width:860px;width:95%;max-height:80vh;overflow:auto;position:relative;">
+          <div id="_out_modal_title" style="font-weight:700;font-size:15px;margin-bottom:14px;"></div>
+          <div id="_out_modal_body"></div>
+          <button onclick="document.getElementById('_out_modal').style.display='none'" style="position:absolute;top:12px;right:14px;background:transparent;border:none;color:var(--text-muted);font-size:18px;cursor:pointer;">✕</button>
+        </div>`;
+        document.body.appendChild(m);
+      }
+      document.getElementById('_out_modal_title').textContent = title;
+      document.getElementById('_out_modal_body').innerHTML = bodyHtml;
+      m.style.display = 'flex';
+    }
+
+    function renderDocker() {
+      const compFile = STATE.dockerServices[0]?.compose_file || 'docker-compose.yml';
+      const imgs = STATE.dockerImages || [];
+      return `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🐳 Docker Services &amp; Runtime Operations</div>
+              <div class="card-subtitle">Live container lifecycle, compose reconciliation, image management</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-secondary" onclick="openToolFileCreator('docker', 'docker-compose.override.yml', 'services:\n  # Add container overrides here\n', applyDockerComposeUp, '⚡ Save &amp; Apply Compose')">➕ Add File</button>
+              <button class="btn btn-sm btn-purple" onclick="openToolFileEditor('${escapeHtml(compFile)}', 'docker', applyDockerComposeUp, '⚡ Save &amp; Apply Compose')">✏️ Edit Compose</button>
+              <button class="btn btn-sm btn-warning" onclick="dockerComposeDown()">🔽 Compose Down</button>
+              <button class="btn btn-sm" onclick="dockerComposeBuild()">🔨 Build</button>
+              <button class="btn btn-primary" onclick="applyDockerComposeUp()">⚡ Recreate &amp; Apply</button>
+              <button class="btn btn-sm btn-secondary" onclick="loadDockerImages()">🖼 Refresh Images</button>
+            </div>
+          </div>
+          <div class="card-title" style="margin: 10px 0 6px; font-size: 13px;">Add New Service</div>
+          <div class="form-grid">
+            <div><label class="form-label">Service Name</label><input id="dk-name" class="input" placeholder="redis-cache" /></div>
+            <div><label class="form-label">Image</label><input id="dk-image" class="input" placeholder="redis:7-alpine" /></div>
+            <div><label class="form-label">Ports</label><input id="dk-port" class="input" placeholder="6379:6379" /></div>
+            <button class="btn btn-primary" onclick="addDockerService()">+ Add Service</button>
+          </div>
+        </div>
+        <div class="grid-3">${STATE.dockerServices.map(s => `
+          <div class="card interactive">
+            <div class="card-header"><div class="card-title">${escapeHtml(s.name)}</div><span class="badge ${s.status === 'RUNNING' ? 'badge-success' : 'badge-danger'}">${escapeHtml(s.status)}</span></div>
+            <div class="mono" style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">${escapeHtml(s.image)} | Replicas: <strong>${s.replicas || 1}</strong></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-warning" onclick="restartDockerService('${escapeHtml(s.name)}')">🔄 Restart</button>
+              <button class="btn btn-sm btn-purple" onclick="viewDockerLogs('${escapeHtml(s.name)}')">📜 Logs</button>
+              <button class="btn btn-sm" onclick="stopDockerService('${escapeHtml(s.name)}')">⏹ Stop</button>
+              <button class="btn btn-sm btn-success" onclick="startDockerService('${escapeHtml(s.name)}')">▶ Start</button>
+              <button class="btn btn-sm btn-primary" onclick="scaleDockerService('${escapeHtml(s.name)}', 1)">Scale +1</button>
+              <button class="btn btn-sm" onclick="scaleDockerService('${escapeHtml(s.name)}', -1)">Scale -1</button>
+              <button class="btn btn-sm" onclick="inspectDockerContainer('${escapeHtml(s.name)}')">🔍 Inspect</button>
+              <button class="btn btn-sm btn-accent" onclick="execInContainer('${escapeHtml(s.name)}')">⌨ Exec</button>
+              <button class="btn btn-sm btn-danger" onclick="deleteDockerService('${escapeHtml(s.name)}')">Delete</button>
+            </div>
+          </div>
+        `).join('') || '<div class="empty-state">0 Docker services loaded.</div>'}</div>
+
+        <!-- Images Panel -->
+        <div class="card" style="margin-top:16px;">
+          <div class="card-header">
+            <div class="card-title">🖼 Docker Images</div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <input id="dk-pull-ref" class="input" style="width:220px;" placeholder="nginx:alpine" />
+              <button class="btn btn-sm btn-primary" onclick="pullDockerImage()">⬇ Pull</button>
+            </div>
+          </div>
+          ${imgs.length === 0
+            ? '<div class="empty-state" style="padding:12px;">No images loaded — click <strong>🖼 Refresh Images</strong> above.</div>'
+            : `<div class="table-wrap"><table class="clean-table">
+                <thead><tr><th>Repository:Tag</th><th>ID</th><th>Size</th><th>Created</th><th></th></tr></thead>
+                <tbody>${imgs.map(img => `<tr>
+                  <td class="mono">${escapeHtml((img.tags || ['<none>:<none>']).join(', '))}</td>
+                  <td class="mono">${escapeHtml((img.id || '').slice(0, 19))}</td>
+                  <td>${escapeHtml(img.size_mb ? img.size_mb + ' MB' : (img.size || ''))}</td>
+                  <td class="mono">${escapeHtml(img.created ? new Date(img.created * 1000).toLocaleString() : '')}</td>
+                  <td><button class="btn btn-sm btn-danger" onclick="removeDockerImage('${escapeHtml(img.id || '')}')">🗑 Remove</button></td>
+                </tr>`).join('')}</tbody>
+              </table></div>`}
+        </div>
+      `;
+    }
+
+    // ── Nagios helpers ────────────────────────────────────────────────────────
+    async function loadNagiosPlugins() {
+      if (!LIVE_API) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall(`/api/v1/nagios/plugins?workspace_id=${encodeURIComponent(ws.id)}`);
+        STATE.nagiosPlugins = Array.isArray(r) ? r : (r.plugins || []);
+        renderPage();
+      } catch(e) { showToast('Plugin load failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function runNagiosPlugin(name) {
+      const args = prompt(`Args for ${name} (e.g. -H localhost -p 80):`, '') ?? '';
+      if (args === null) return;
+      showToast('Running plugin ' + name + '…', 'var(--accent)');
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall('/api/v1/nagios/plugins/run', 'POST', { plugin: name, args, workspace_id: ws.id });
+        openOutputModal('▶ ' + name, `<pre class="mono" style="font-size:11px;white-space:pre-wrap;">${escapeHtml(r.output || r.stdout || '')}</pre><div style="margin-top:8px;font-size:12px;color:var(--text-muted);">Exit: ${r.exit_code ?? '?'}</div>`);
+      } catch(e) { showToast('Plugin run failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function loadNagiosCfgFiles() {
+      if (!LIVE_API) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall(`/api/v1/nagios/files?workspace_id=${encodeURIComponent(ws.id)}`);
+        STATE.nagiosCfgFiles = Array.isArray(r) ? r : (r.files || []);
+        renderPage();
+      } catch(e) { showToast('Config load failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function validateNagiosConfig() {
+      showToast('Validating Nagios config…', 'var(--accent)');
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall('/api/v1/nagios/validate', 'POST', { workspace_id: ws.id });
+        const ok = r.valid || r.exit_code === 0;
+        openOutputModal('✔ Nagios Validate', `<div style="color:${ok ? 'var(--success)' : 'var(--danger)'};font-weight:700;margin-bottom:8px;">${ok ? '✔ Config Valid' : '✘ Config Invalid'}</div><pre class="mono" style="font-size:11px;white-space:pre-wrap;">${escapeHtml(r.output || '')}</pre>`);
+      } catch(e) { showToast('Validate failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function reloadNagios() {
+      if (!confirm('Reload Nagios daemon? This applies all config changes.')) return;
+      showToast('Reloading Nagios…', 'var(--warning)');
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall('/api/v1/nagios/reload', 'POST', { workspace_id: ws.id });
+        openOutputModal('🔄 Nagios Reload', `<pre class="mono" style="font-size:11px;">${escapeHtml(r.output || r.stdout || '')}</pre>`);
+      } catch(e) { showToast('Reload failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    function renderNagios() {
+      const ws = activeWorkspace();
+      const nagUrl = ws ? ws.nagios_web_url : 'http://localhost/nagios';
+      const tab = STATE.nagiosTab || 'checks';
+      const plugins = STATE.nagiosPlugins || [];
+      const cfgFiles = STATE.nagiosCfgFiles || [];
+      return `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <div class="card-title">📡 Nagios Core &amp; Plugin Control</div>
+              <div class="card-subtitle">Native Nagios Core UI · Plugins · Config files · Validate · Reload</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-secondary" onclick="openToolFileCreator('nagios','nagios/conf.d/custom_service.cfg','define service {\n    use                     generic-service\n    host_name               localhost\n    service_description     Custom Check\n    check_command           check_http\n    check_interval          1\n}\n', runNagiosChecks,'⚡ Save &amp; Run Checks')">➕ Add .cfg File</button>
+              <button class="btn btn-sm btn-purple" onclick="openToolFileEditor('nagios/conf.d/taskpulse_services.cfg','nagios',runNagiosChecks,'⚡ Save &amp; Run Checks')">✏️ Edit Services .cfg</button>
+              <button class="btn btn-sm btn-success" onclick="validateNagiosConfig()">✔ Validate Config</button>
+              <button class="btn btn-sm btn-warning" onclick="reloadNagios()">🔄 Reload Nagios</button>
+              <a class="btn btn-primary" href="${escapeHtml(nagUrl)}" target="_blank" rel="noopener noreferrer">📡 Open Nagios Web UI ↗</a>
+              <button class="btn btn-success" onclick="runNagiosChecks()">▶ Run Active Checks</button>
+            </div>
+          </div>
+          <div class="form-grid" style="margin-bottom:14px;">
+            <div><label class="form-label">Nagios Web UI URL</label><input id="nagios-web-url-in" class="input mono" value="${escapeHtml(nagUrl)}" /></div>
+            <button class="btn" onclick="updateNagiosWebUrl()">Save URL</button>
+          </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="tool-tabs">
+          <button class="tool-tab ${tab==='checks'?'active':''}" onclick="STATE.nagiosTab='checks';renderPage()">📋 Active Checks (${STATE.nagiosChecks.length})</button>
+          <button class="tool-tab ${tab==='plugins'?'active':''}" onclick="STATE.nagiosTab='plugins';loadNagiosPlugins()">🔌 Plugins (${plugins.length})</button>
+          <button class="tool-tab ${tab==='cfg'?'active':''}" onclick="STATE.nagiosTab='cfg';loadNagiosCfgFiles()">📂 Config Files (${cfgFiles.length})</button>
+          <button class="tool-tab ${tab==='add'?'active':''}" onclick="STATE.nagiosTab='add';renderPage()">➕ Add Check</button>
+        </div>
+
+        ${tab === 'checks' ? `
+          <div class="card"><div class="table-wrap"><table class="clean-table">
+            <thead><tr><th>Host</th><th>Service Description</th><th>Endpoint</th><th>State</th><th>Output</th></tr></thead>
+            <tbody>${STATE.nagiosChecks.map(c => `<tr>
+              <td class="mono">${escapeHtml(c.host)}</td>
+              <td><strong>${escapeHtml(c.desc)}</strong></td>
+              <td class="mono">${escapeHtml(c.endpoint)}</td>
+              <td><span class="badge ${c.state==='OK'?'badge-success':'badge-danger'}">${escapeHtml(c.state)}</span></td>
+              <td class="mono">${escapeHtml(c.output)}</td>
+            </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;padding:18px;color:var(--text-muted);">No active checks. Add one in the ➕ Add Check tab.</td></tr>'}
+            </tbody>
+          </table></div></div>` : ''}
+
+        ${tab === 'plugins' ? `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🔌 Nagios Plugins</div>
+              <button class="btn btn-sm btn-secondary" onclick="loadNagiosPlugins()">⟳ Refresh</button>
+            </div>
+            ${plugins.length === 0 ? '<div class="empty-state">Click ⟳ Refresh to load plugins from Nagios container.</div>'
+              : `<div class="table-wrap"><table class="clean-table">
+                  <thead><tr><th>Plugin</th><th>Executable</th><th>Size</th><th>Action</th></tr></thead>
+                  <tbody>${plugins.map(p => `<tr>
+                    <td class="mono"><strong>${escapeHtml(p.name || p)}</strong></td>
+                    <td>${p.executable ? '<span style="color:var(--success)">✔ Yes</span>' : '<span style="color:var(--text-muted)">—</span>'}</td>
+                    <td class="mono">${escapeHtml(p.size || '')}</td>
+                    <td><button class="btn btn-sm btn-primary" onclick="runNagiosPlugin('${escapeHtml(p.name || p)}')">▶ Run</button></td>
+                  </tr>`).join('')}</tbody>
+                </table></div>`}
+          </div>` : ''}
+
+        ${tab === 'cfg' ? `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📂 Nagios Config Files</div>
+              <button class="btn btn-sm btn-secondary" onclick="loadNagiosCfgFiles()">⟳ Refresh</button>
+            </div>
+            ${cfgFiles.length === 0 ? '<div class="empty-state">Click ⟳ Refresh to load .cfg files.</div>'
+              : `<div class="table-wrap"><table class="clean-table">
+                  <thead><tr><th>File</th><th>Services</th><th>Lines</th><th>Actions</th></tr></thead>
+                  <tbody>${cfgFiles.map(f => `<tr>
+                    <td class="mono"><strong>${escapeHtml(f.name || f.path || f)}</strong></td>
+                    <td>${f.service_count ?? '—'}</td>
+                    <td>${f.lines ?? '—'}</td>
+                    <td style="display:flex;gap:5px;">
+                      <button class="btn btn-sm btn-purple" onclick="openToolFileEditor('${escapeHtml(f.path || f.name || f)}','nagios',runNagiosChecks,'⚡ Save &amp; Run')">✏️ Edit</button>
+                      <button class="btn btn-sm btn-success" onclick="validateNagiosConfig()">✔ Validate</button>
+                    </td>
+                  </tr>`).join('')}</tbody>
+                </table></div>`}
+          </div>` : ''}
+
+        ${tab === 'add' ? `
+          <div class="card">
+            <div class="card-title" style="margin-bottom:12px;">Add Nagios Service Check</div>
+            <div class="form-grid">
+              <div><label class="form-label">Host</label><input id="ng-host" class="input" placeholder="backend" /></div>
+              <div><label class="form-label">Service Check Description</label><input id="ng-desc" class="input" placeholder="API Health Check" /></div>
+              <div><label class="form-label">HTTP Endpoint</label><input id="ng-ep" class="input mono" placeholder="http://127.0.0.1:5102/health" /></div>
+              <button class="btn btn-primary" onclick="addNagiosCheck()">+ Add Nagios Check</button>
+            </div>
+          </div>` : ''}
+      `;
+    }
+
+    // ── Ansible helpers ───────────────────────────────────────────────────────
+    async function lintAnsiblePlaybook(file) {
+      showToast('Linting ' + file + '…', 'var(--accent)');
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall('/api/v1/ansible/lint', 'POST', { file, workspace_id: ws.id });
+        const ok = r.exit_code === 0;
+        openOutputModal('🔍 Ansible Lint: ' + file, `<div style="color:${ok?'var(--success)':'var(--warning)'};font-weight:700;margin-bottom:8px;">${ok?'✔ No issues':'⚠ Issues found'}</div><pre class="mono" style="font-size:11px;white-space:pre-wrap;">${escapeHtml(r.output || r.stdout || '')}</pre>`);
+      } catch(e) { showToast('Lint failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function syntaxCheckAnsible(file) {
+      showToast('Syntax checking ' + file + '…', 'var(--accent)');
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall('/api/v1/ansible/syntax-check', 'POST', { file, workspace_id: ws.id });
+        const ok = r.exit_code === 0;
+        openOutputModal('✔ Syntax Check: ' + file, `<div style="color:${ok?'var(--success)':'var(--danger)'};font-weight:700;margin-bottom:8px;">${ok?'✔ Syntax OK':'✘ Syntax Errors'}</div><pre class="mono" style="font-size:11px;white-space:pre-wrap;">${escapeHtml(r.output || r.stdout || '')}</pre>`);
+      } catch(e) { showToast('Syntax check failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function deleteAnsiblePlaybook(file) {
+      if (!confirm('Delete playbook ' + file + '?')) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        await apiCall(`/api/v1/ansible/playbooks?file=${encodeURIComponent(file)}&workspace_id=${encodeURIComponent(ws.id)}`, 'DELETE');
+        showToast('Playbook deleted', 'var(--success)');
+        STATE.ansiblePlaybooks = await apiCall(`/api/v1/ansible/playbooks?workspace_id=${encodeURIComponent(ws.id)}`);
+        renderPage();
+      } catch(e) { showToast('Delete failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function loadAnsibleInventories() {
+      if (!LIVE_API) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall(`/api/v1/ansible/inventories?workspace_id=${encodeURIComponent(ws.id)}`);
+        STATE.ansibleInventories = Array.isArray(r) ? r : (r.inventories || []);
+        STATE.ansibleTab = 'inventories';
+        renderPage();
+      } catch(e) { showToast('Inventories load failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function loadAnsibleRoles() {
+      if (!LIVE_API) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall(`/api/v1/ansible/roles?workspace_id=${encodeURIComponent(ws.id)}`);
+        STATE.ansibleRoles = Array.isArray(r) ? r : (r.roles || []);
+        STATE.ansibleTab = 'roles';
+        renderPage();
+      } catch(e) { showToast('Roles load failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    function renderAnsible() {
+      const tab = STATE.ansibleTab || 'playbooks';
+      const inventories = STATE.ansibleInventories || [];
+      const roles = STATE.ansibleRoles || [];
+      return `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div><div class="card-title">⚡ Ansible — Playbooks · Inventories · Roles</div></div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-secondary" onclick="openToolFileCreator('ansible','ansible/playbooks/custom_remediation.yml','---\n- name: Custom Playbook\n  hosts: all\n  tasks:\n    - name: Ping host\n      ping:\n', () => runAnsiblePlaybook('ansible/playbooks/custom_remediation.yml'),'⚡ Save &amp; Run Playbook')">➕ Add Playbook</button>
+              <button class="btn btn-sm ${STATE.ansibleDryRun ? 'btn-warning' : ''}" onclick="STATE.ansibleDryRun=!STATE.ansibleDryRun; renderPage();">
+                ${STATE.ansibleDryRun ? '🧪 Dry-Run ON (--check --diff)' : '⚡ Dry-Run OFF (Live)'}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="tool-tabs">
+          <button class="tool-tab ${tab==='playbooks'?'active':''}" onclick="STATE.ansibleTab='playbooks';renderPage()">📋 Playbooks (${STATE.ansiblePlaybooks.length})</button>
+          <button class="tool-tab ${tab==='inventories'?'active':''}" onclick="loadAnsibleInventories()">📂 Inventories (${inventories.length})</button>
+          <button class="tool-tab ${tab==='roles'?'active':''}" onclick="loadAnsibleRoles()">🎭 Roles (${roles.length})</button>
+        </div>
+
+        ${tab === 'playbooks' ? `
+          <div class="grid-3">${STATE.ansiblePlaybooks.map(pb => `
+            <div class="card interactive">
+              <div class="card-title">${escapeHtml(pb.name)}</div>
+              <div class="card-subtitle mono" style="margin-bottom:12px;">${escapeHtml(pb.file)}</div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-sm btn-purple" onclick="openToolFileEditor('${escapeHtml(pb.file)}','ansible',() => runAnsiblePlaybook('${escapeHtml(pb.file)}'),'⚡ Save &amp; Run Playbook')">✏️ Edit</button>
+                <button class="btn btn-sm" onclick="lintAnsiblePlaybook('${escapeHtml(pb.file)}')">🔍 Lint</button>
+                <button class="btn btn-sm" onclick="syntaxCheckAnsible('${escapeHtml(pb.file)}')">✔ Syntax</button>
+                <button class="btn btn-sm btn-primary" onclick="runAnsiblePlaybook('${escapeHtml(pb.file)}')">${STATE.ansibleDryRun ? '🧪 Dry-Run' : '▶ Run'}</button>
+                <button class="btn btn-sm btn-danger" onclick="deleteAnsiblePlaybook('${escapeHtml(pb.file)}')">🗑 Delete</button>
+              </div>
+            </div>
+          `).join('') || '<div class="empty-state">0 Ansible playbooks discovered.</div>'}
+          </div>` : ''}
+
+        ${tab === 'inventories' ? `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📂 Ansible Inventories</div>
+              <button class="btn btn-sm btn-secondary" onclick="loadAnsibleInventories()">⟳ Refresh</button>
+            </div>
+            ${inventories.length === 0 ? '<div class="empty-state">No inventory files found.</div>'
+              : `<div class="table-wrap"><table class="clean-table">
+                  <thead><tr><th>File</th><th>Lines</th><th>Size</th><th>Action</th></tr></thead>
+                  <tbody>${inventories.map(inv => {
+                    const fpath = inv.file || inv.path || inv.filename || inv.name || String(inv);
+                    const fname = inv.filename || inv.name || fpath;
+                    return `<tr>
+                    <td class="mono"><strong>${escapeHtml(fname)}</strong></td>
+                    <td>${inv.lines ?? '—'}</td>
+                    <td>${inv.size_bytes != null ? inv.size_bytes + ' B' : '—'}</td>
+                    <td><button class="btn btn-sm btn-purple" onclick="openToolFileEditor('${escapeHtml(fpath)}','ansible',null,'💾 Save')">✏️ Edit</button></td>
+                  </tr>`;
+                  }).join('')}</tbody>
+                </table></div>`}
+          </div>` : ''}
+
+        ${tab === 'roles' ? `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">🎭 Ansible Roles</div>
+              <button class="btn btn-sm btn-secondary" onclick="loadAnsibleRoles()">⟳ Refresh</button>
+            </div>
+            ${roles.length === 0 ? '<div class="empty-state">No roles directory found.</div>'
+              : `<div class="grid-3">${roles.map(r => `
+                  <div class="card">
+                    <div class="card-title">🎭 ${escapeHtml(r.name || r)}</div>
+                    <div class="card-subtitle" style="font-size:11px;">Tasks: ${r.task_count ?? '?'} · Handlers: ${r.handler_count ?? '?'}</div>
+                  </div>`).join('')}</div>`}
+          </div>` : ''}
+      `;
+    }
+
+    // ── Terraform helpers ─────────────────────────────────────────────────────
+    async function validateTerraform() {
+      showToast('Running terraform validate…', 'var(--accent)');
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall('/api/v1/terraform/validate', 'POST', { workspace_id: ws.id });
+        const ok = r.valid || r.exit_code === 0;
+        openOutputModal('✔ Terraform Validate', `<div style="color:${ok?'var(--success)':'var(--danger)'};font-weight:700;margin-bottom:8px;">${ok?'✔ Configuration valid':'✘ Validation failed'}</div><pre class="mono" style="font-size:11px;white-space:pre-wrap;">${escapeHtml(r.output || r.stdout || '')}</pre>`);
+      } catch(e) { showToast('Validate failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function fmtTerraform() {
+      showToast('Running terraform fmt…', 'var(--accent)');
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall('/api/v1/terraform/fmt', 'POST', { workspace_id: ws.id });
+        openOutputModal('🎨 Terraform Fmt', `<pre class="mono" style="font-size:11px;white-space:pre-wrap;">${escapeHtml(r.output || r.stdout || '(All files already formatted)')}</pre>`);
+        // reload files after fmt
+        const tf = await apiCall(`/api/v1/terraform/resources?workspace_id=${encodeURIComponent(ws.id)}`);
+        STATE.terraformResources = tf.resources || [];
+        renderPage();
+      } catch(e) { showToast('Fmt failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function loadTerraformState() {
+      if (!LIVE_API) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall(`/api/v1/terraform/state?workspace_id=${encodeURIComponent(ws.id)}`);
+        STATE.tfStateData = r;
+        STATE.tfTab = 'state';
+        renderPage();
+      } catch(e) { showToast('State load failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function loadTerraformOutputs() {
+      if (!LIVE_API) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall(`/api/v1/terraform/outputs?workspace_id=${encodeURIComponent(ws.id)}`);
+        const rawOut = r && r.outputs ? r.outputs : r;
+        STATE.tfOutputs = Array.isArray(rawOut) ? rawOut : Object.values(rawOut || {});
+        STATE.tfTab = 'outputs';
+        renderPage();
+      } catch(e) { showToast('Outputs load failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    async function loadTerraformFiles() {
+      if (!LIVE_API) return;
+      const ws = activeWorkspace(); if (!ws) return;
+      try {
+        const r = await apiCall(`/api/v1/terraform/files?workspace_id=${encodeURIComponent(ws.id)}`);
+        STATE.tfFiles = Array.isArray(r) ? r : (r.files || []);
+        STATE.tfTab = 'files';
+        renderPage();
+      } catch(e) { showToast('TF files load failed: ' + e.message, 'var(--danger)'); }
+    }
+
+    function renderTerraform() {
+      const tab = STATE.tfTab || 'resources';
+      const stateData = STATE.tfStateData;
+      const outputs = STATE.tfOutputs || [];
+      const tfFiles = STATE.tfFiles || [];
+      return `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🏗️ Terraform HCL &amp; State (Serial #${STATE.terraformState.serial})</div>
+              <div class="card-subtitle">HCL resources, state viewer, outputs, validate &amp; format</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm btn-secondary" onclick="openToolFileCreator('terraform','terraform/variables.tf','# Terraform Variables\nvariable &quot;environment&quot; {\n  type    = string\n  default = &quot;DEV&quot;\n}\n',runTerraformPlan,'⚡ Save &amp; Plan')">➕ Add .tf File</button>
+              <button class="btn btn-sm btn-purple" onclick="openToolFileEditor('terraform/main.tf','terraform',runTerraformApply,'🚀 Save &amp; Apply')">✏️ Edit main.tf</button>
+              <button class="btn btn-sm btn-success" onclick="validateTerraform()">✔ Validate</button>
+              <button class="btn btn-sm" onclick="fmtTerraform()">🎨 Format</button>
+              <button class="btn btn-primary" onclick="runTerraformPlan()">▶ Plan</button>
+              <button class="btn btn-success" onclick="runTerraformApply()">✔ Apply</button>
+              <button class="btn btn-danger" onclick="runTerraformDestroy()">💣 Destroy</button>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div><label class="form-label">Resource Type</label><input id="tf-type" class="input mono" value="docker_volume" /></div>
+            <div><label class="form-label">Resource Name</label><input id="tf-name" class="input mono" placeholder="app_storage" /></div>
+            <button class="btn btn-primary" onclick="addTerraformResource()">+ Add Resource</button>
+          </div>
+        </div>
+
+        <!-- Tabs -->
+        <div class="tool-tabs">
+          <button class="tool-tab ${tab==='resources'?'active':''}" onclick="STATE.tfTab='resources';renderPage()">📋 Resources (${STATE.terraformResources.length})</button>
+          <button class="tool-tab ${tab==='files'?'active':''}" onclick="loadTerraformFiles()">📁 .tf Files (${tfFiles.length})</button>
+          <button class="tool-tab ${tab==='state'?'active':''}" onclick="loadTerraformState()">📊 State</button>
+          <button class="tool-tab ${tab==='outputs'?'active':''}" onclick="loadTerraformOutputs()">📤 Outputs (${outputs.length})</button>
+        </div>
+
+        ${tab === 'resources' ? `
+          <div class="card"><div class="table-wrap"><table class="clean-table">
+            <thead><tr><th>Resource Address</th><th>Attributes</th><th>Actions</th></tr></thead>
+            <tbody>${STATE.terraformResources.map(r => `<tr>
+              <td class="mono" style="font-weight:700;color:var(--primary);">${escapeHtml(r.type)}.${escapeHtml(r.name)}</td>
+              <td class="mono">${escapeHtml(JSON.stringify(r.attributes || {}))}</td>
+              <td>
+                <button class="btn btn-sm btn-purple" onclick="openToolFileEditor('${escapeHtml(r.file||'terraform/main.tf')}','terraform',runTerraformApply,'🚀 Save &amp; Apply')">✏️ Edit</button>
+              </td>
+            </tr>`).join('') || '<tr><td colspan="3" style="text-align:center;padding:18px;color:var(--text-muted);">0 Terraform resources discovered.</td></tr>'}
+            </tbody>
+          </table></div></div>` : ''}
+
+        ${tab === 'files' ? `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📁 Terraform Files</div>
+              <button class="btn btn-sm btn-secondary" onclick="loadTerraformFiles()">⟳ Refresh</button>
+            </div>
+            ${tfFiles.length === 0 ? '<div class="empty-state">No .tf files found.</div>'
+              : `<div class="table-wrap"><table class="clean-table">
+                  <thead><tr><th>File</th><th>Resources</th><th>Lines</th><th>Action</th></tr></thead>
+                  <tbody>${tfFiles.map(f => `<tr>
+                    <td class="mono"><strong>${escapeHtml(f.name || f.path || f)}</strong></td>
+                    <td>${f.resource_count ?? '—'}</td>
+                    <td>${f.lines ?? '—'}</td>
+                    <td><button class="btn btn-sm btn-purple" onclick="openToolFileEditor('${escapeHtml(f.path||f.name||f)}','terraform',runTerraformPlan,'▶ Save &amp; Plan')">✏️ Edit</button></td>
+                  </tr>`).join('')}</tbody>
+                </table></div>`}
+          </div>` : ''}
+
+        ${tab === 'state' ? `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📊 Terraform State</div>
+              <button class="btn btn-sm btn-secondary" onclick="loadTerraformState()">⟳ Refresh</button>
+            </div>
+            ${!stateData ? '<div class="empty-state">Click ⟳ Refresh to load state.</div>'
+              : (() => {
+                  const resList = stateData.raw?.resources || stateData.resources || [];
+                  const totalRes = stateData.total_resources ?? resList.length;
+                  return `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">Serial: <strong>${stateData.serial || 0}</strong> · TF Version: <strong>${escapeHtml(stateData.terraform_version || '—')}</strong> · Resources: <strong>${totalRes}</strong></div>
+                  <div class="table-wrap"><table class="clean-table">
+                    <thead><tr><th>Type</th><th>Name</th><th>Address</th><th>Attributes</th></tr></thead>
+                    <tbody>${resList.map(r=>`<tr>
+                      <td class="mono">${escapeHtml(r.type||'')}</td>
+                      <td class="mono"><strong>${escapeHtml(r.name||'')}</strong></td>
+                      <td class="mono">${escapeHtml((r.type||'') + '.' + (r.name||''))}</td>
+                      <td class="mono" style="font-size:11px;">${escapeHtml(JSON.stringify(r.attributes || (r.instances && r.instances[0]?.attributes) || {}))}</td>
+                    </tr>`).join('') || '<tr><td colspan="4" style="text-align:center;padding:16px;color:var(--text-muted);">No resources in terraform.tfstate yet. Run Apply.</td></tr>'}</tbody>
+                  </table></div>`;
+                })()}
+          </div>` : ''}
+
+        ${tab === 'outputs' ? `
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title">📤 Terraform Outputs</div>
+              <button class="btn btn-sm btn-secondary" onclick="loadTerraformOutputs()">⟳ Refresh</button>
+            </div>
+            ${outputs.length === 0 ? '<div class="empty-state">No outputs yet — define <code class="mono">output</code> blocks in <code class="mono">outputs.tf</code>.</div>'
+              : `<div class="table-wrap"><table class="clean-table">
+                  <thead><tr><th>Name</th><th>Value</th><th>Description</th></tr></thead>
+                  <tbody>${outputs.map(o=>`<tr>
+                    <td class="mono"><strong>${escapeHtml(o.name||o.key||'')}</strong></td>
+                    <td class="mono">${o.sensitive ? '(sensitive)' : escapeHtml(String(o.value||''))}</td>
+                    <td>${escapeHtml(o.description || '—')}</td>
+                  </tr>`).join('')}</tbody>
+                </table></div>`}
+          </div>` : ''}
+      `;
+    }
+
+    function renderIncidents() {
+      return `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-header">
+            <div>
+              <div class="card-title">🚨 Detected Warnings &amp; SRE Incidents (${STATE.incidents.length})</div>
+              <div class="card-subtitle">Automated incident tickets created by Nagios with 1-click closed-loop Ansible remediation</div>
+            </div>
+          </div>
+          <div class="table-wrap"><table class="clean-table">
+            <thead><tr><th>ID</th><th>Title</th><th>Severity</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>${STATE.incidents.map(i => `<tr>
+              <td class="mono">${escapeHtml(i.id)}</td>
+              <td>${escapeHtml(i.title)}</td>
+              <td><span class="badge badge-danger">${escapeHtml(i.severity)}</span></td>
+              <td>${escapeHtml(i.status)}</td>
+              <td>
+                ${i.status === 'OPEN' ? `
+                  <button class="btn btn-sm btn-warning" onclick="autoRemediateIncident('${escapeHtml(i.id)}')">⚡ Auto-Remediate with Ansible</button>
+                ` : `<span style="color:var(--success);font-weight:700;">✔ Resolved</span>`}
+              </td>
+            </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;padding:16px;color:var(--text-muted);">0 Active Incidents.</td></tr>'}</tbody>
+          </table></div>
+        </div>
+      `;
+    }
+
+    function renderAudit() {
+      return `
+        <div class="card">
+          <div class="card-header"><div><div class="card-title">📋 Immutable Operational Audit Trail (${STATE.auditEvents.length})</div><div class="card-subtitle">Every login, file edit, GitOps commit, secret change, and tool run is recorded</div></div></div>
+          <div class="table-wrap"><table class="clean-table">
+            <thead><tr><th>Time</th><th>Actor</th><th>Env</th><th>Action</th><th>Target</th><th>Result</th></tr></thead>
+            <tbody>${STATE.auditEvents.map(a => `<tr><td class="mono">${escapeHtml(a.ts)}</td><td class="mono">${escapeHtml(a.actor)} (${escapeHtml(a.role)})</td><td><span class="badge ${a.environment === 'PROD' ? 'badge-danger' : 'badge-info'}">${escapeHtml(a.environment)}</span></td><td class="mono">${escapeHtml(a.action)}</td><td class="mono">${escapeHtml(a.target)}</td><td><span class="badge badge-success">${escapeHtml(a.result)}</span></td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;padding:16px;color:var(--text-muted);">No audit events yet.</td></tr>'}</tbody>
+          </table></div>
+        </div>
+      `;
+    }
+
+    function renderUsers() {
+      const perms = ['files_rw', 'docker_ctrl', 'nagios_ctrl', 'ansible_ctrl', 'terraform_ctrl', 'secrets_rw', 'rbac_manage'];
+      return `
+        <div class="card"><div class="card-title" style="margin-bottom:10px;">🔐 Super Admin RBAC Matrix</div>
+          <div class="table-wrap"><table class="clean-table">
+            <thead><tr><th>User</th><th>Role</th><th>Granular Permissions</th></tr></thead>
+            <tbody>${STATE.rbacUsers.map(u => `<tr><td><strong>${escapeHtml(u.username)}</strong></td><td><span class="badge badge-purple">${escapeHtml(u.role)}</span></td><td>${perms.map(p => `<span class="perm-chip ${(u.permissions || []).includes(p) ? 'granted' : ''}">${(u.permissions || []).includes(p) ? '✔' : '+'} ${p}</span>`).join('')}</td></tr>`).join('')}</tbody>
+          </table></div>
+        </div>
+      `;
+    }
+
+    // ── Interactive Pop-Up Tutorial ──────────────────────────────────────────
+    const TUTORIAL_STEPS = [
+      {
+        title: '1. Layout & Top Header',
+        nav: 'overview',
+        html: `
+          <h4 style="margin-bottom:8px;">🧭 Main Layout &amp; Header Controls</h4>
+          <p style="font-size:13px;color:var(--text-secondary);margin-bottom:10px;">InfraPilot v4.0 is organized into a <strong>Left Sidebar</strong> (tools &amp; governance), <strong>Top Header</strong> (context &amp; quick actions), <strong>Main Canvas</strong>, and a collapsible <strong>Bottom CLI Drawer</strong>.</p>
+          <ul style="font-size:12.5px;line-height:1.7;padding-left:18px;">
+            <li><strong>Workspace Switcher</strong> (top-left dropdown): Switch between connected repositories/apps without restarting.</li>
+            <li><strong>Environment Switcher</strong> (<code>DEV</code> / <code>STAGING</code> / <code>PROD</code>): Selecting <code>PROD</code> activates the red safety banner and requires typing <code>CONFIRM</code> for destructive actions.</li>
+            <li><strong>⌘K Search</strong> (or press <kbd>Ctrl+K</kbd>): Opens the Command Palette to jump to any page, tool, or file instantly.</li>
+            <li><strong>📡 Open Nagios Web UI ↗</strong>: Direct external link to your live Nagios Core 4.4.6 dashboard (auto-discovered from <code>nagios.cfg</code>).</li>
+            <li><strong>📖 Tutorial</strong>: Opens this pop-up guide anytime.</li>
+            <li><strong>Role Selector / 🔑 / ☀️ Light / Logout</strong>: Preview RBAC permissions, change password, toggle Dark/Light theme, or sign out.</li>
+            <li><strong>Connected App Widget</strong> (bottom-left sidebar): Green dot = workspace mounted; click <strong>Manage</strong> to connect a new app.</li>
+          </ul>`
+      },
+      {
+        title: '2. Overview & Workspaces',
+        nav: 'overview',
+        html: `
+          <h4 style="margin-bottom:8px;">📊 Overview &amp; Connecting Any App</h4>
+          <p style="font-size:13px;color:var(--text-secondary);margin-bottom:10px;">InfraPilot is <strong>100% app-agnostic</strong>. Connect any project folder mounted inside the container (e.g., <code>/workspaces/demo_taskpulse_app</code>).</p>
+          <ul style="font-size:12.5px;line-height:1.7;padding-left:18px;">
+            <li><strong>Application Name</strong>: Friendly label shown in the sidebar and header.</li>
+            <li><strong>Workspace Path</strong>: Directory path on the server/container. InfraPilot automatically scans for <code>docker-compose*.yml</code>, <code>*.cfg</code>, Ansible playbooks, and <code>*.tf</code> files.</li>
+            <li><strong>Nagios Web UI URL</strong>: e.g. <code>http://localhost:5105/nagios</code> (auto-filled if defined in <code>nagios.cfg</code>).</li>
+            <li><strong>Connect Workspace</strong>: Registers the workspace and immediately populates all tool tabs and sidebar counters.</li>
+          </ul>`
+      },
+      {
+        title: '3. Files, GitOps & Secrets',
+        nav: 'files',
+        html: `
+          <h4 style="margin-bottom:8px;">📂 DevOps Files, GitOps &amp; 🔑 Secrets Vault</h4>
+          <ul style="font-size:12.5px;line-height:1.7;padding-left:18px;">
+            <li><strong>Category Filter &amp; File Tree</strong>: Filter workspace files by Docker, Nagios, Ansible, Terraform, or All.</li>
+            <li><strong>👁️ Preview Diff</strong>: Compares your unsaved edits against the file on disk with green/red line-by-line diff highlighting.</li>
+            <li><strong>💾 Save File</strong> / <strong>↩️ Rollback</strong> / <strong>🗑️ Delete</strong>: Full file CRUD with automatic backup before overwrite.</li>
+            <li><strong>GitOps Commit</strong>: Enter a commit message and commit tracked workspace changes directly to Git.</li>
+            <li><strong>🔑 Secrets &amp; .env Vault</strong>: Store encrypted environment secrets; toggle <strong>Reveal Secrets</strong> to view masked values (audited).</li>
+          </ul>`
+      },
+      {
+        title: '4. Docker & Images',
+        nav: 'docker',
+        html: `
+          <h4 style="margin-bottom:8px;">🐳 Docker Services, Compose &amp; Images</h4>
+          <ul style="font-size:12.5px;line-height:1.7;padding-left:18px;">
+            <li><strong>➕ Add File / ✏️ Edit Compose</strong>: Create <code>docker-compose.override.yml</code> or edit <code>docker-compose.yml</code>, preview diff, and click <strong>⚡ Save &amp; Apply Compose</strong>.</li>
+            <li><strong>🔽 Compose Down / 🔨 Build / ⚡ Recreate &amp; Apply</strong>: Run full Compose lifecycle actions across your stack.</li>
+            <li><strong>Service Cards</strong>: Per-service <strong>🔄 Restart</strong>, <strong>📜 Logs</strong> (modal), <strong>⏹ Stop</strong>, <strong>▶ Start</strong>, <strong>Scale +1 / -1</strong>, <strong>🔍 Inspect</strong> (mounts/env/ports JSON), <strong>⌨ Exec</strong> (opens CLI drawer targeted at that container), and <strong>Delete</strong>.</li>
+            <li><strong>🖼 Docker Images Panel</strong>: Click <strong>🖼 Refresh Images</strong> to list local images, enter <code>image:tag</code> + <strong>⬇ Pull</strong>, or <strong>🗑 Remove</strong> unused images.</li>
+          </ul>`
+      },
+      {
+        title: '5. Nagios & Plugins',
+        nav: 'nagios',
+        html: `
+          <h4 style="margin-bottom:8px;">📡 Nagios Core 4.4.6 &amp; Plugin Control</h4>
+          <ul style="font-size:12.5px;line-height:1.7;padding-left:18px;">
+            <li><strong>➕ Add .cfg File / ✏️ Edit Services .cfg</strong>: Create or edit Nagios service definitions and click <strong>⚡ Save &amp; Run Checks</strong>.</li>
+            <li><strong>✔ Validate Config</strong>: Runs <code>nagios -v</code> inside the Nagios container to verify syntax before reloading.</li>
+            <li><strong>🔄 Reload Nagios</strong>: Sends <code>SIGHUP</code> to Nagios Core to apply config edits without downtime.</li>
+            <li><strong>📡 Open Nagios Web UI ↗</strong>: Opens the native Nagios Core 4.4.6 dashboard in a new tab (default login: <code>nagiosadmin</code> / <code>nagios</code>).</li>
+            <li><strong>4 Tabs</strong>: <strong>📋 Active Checks</strong> (live HTTP/latency probes), <strong>🔌 Plugins</strong> (list &amp; <strong>▶ Run</strong> any plugin with custom args), <strong>📂 Config Files</strong> (edit/validate <code>.cfg</code> files), <strong>➕ Add Check</strong>.</li>
+          </ul>`
+      },
+      {
+        title: '6. Ansible Automation',
+        nav: 'ansible',
+        html: `
+          <h4 style="margin-bottom:8px;">⚡ Ansible Playbooks, Inventories &amp; Roles</h4>
+          <ul style="font-size:12.5px;line-height:1.7;padding-left:18px;">
+            <li><strong>➕ Add Playbook</strong>: Create a new YAML playbook and immediately save &amp; run it.</li>
+            <li><strong>🧪 Dry-Run Toggle (<code>--check --diff</code>)</strong>: Safely simulate playbook runs without mutating target systems.</li>
+            <li><strong>Per-Playbook Buttons</strong>: <strong>✏️ Edit</strong> (with diff &amp; Save+Run), <strong>🔍 Lint</strong> (<code>ansible-lint</code>), <strong>✔ Syntax</strong> (<code>--syntax-check</code>), <strong>▶ Run / 🧪 Dry-Run</strong>, and <strong>🗑 Delete</strong>.</li>
+            <li><strong>📂 Inventories &amp; 🎭 Roles Tabs</strong>: Inspect and edit inventory files (<code>inventory.ini</code>) and view discovered role structures.</li>
+          </ul>`
+      },
+      {
+        title: '7. Terraform IaC',
+        nav: 'terraform',
+        html: `
+          <h4 style="margin-bottom:8px;">🏗️ Terraform HCL, State &amp; Outputs</h4>
+          <ul style="font-size:12.5px;line-height:1.7;padding-left:18px;">
+            <li><strong>➕ Add .tf File / ✏️ Edit main.tf</strong>: Create variables/outputs or edit HCL manifests with <strong>🚀 Save &amp; Apply</strong>.</li>
+            <li><strong>✔ Validate / 🎨 Format</strong>: Run <code>terraform validate</code> and <code>terraform fmt</code> directly in your workspace.</li>
+            <li><strong>▶ Plan / ✔ Apply / 💣 Destroy</strong>: Preview resource drift, apply changes to update state serial, or tear down resources.</li>
+            <li><strong>+ Add Resource Form</strong>: Quickly append a new <code>resource</code> block to <code>main.tf</code>.</li>
+            <li><strong>4 Tabs</strong>: <strong>📋 Resources</strong>, <strong>📁 .tf Files</strong>, <strong>📊 State</strong> (<code>terraform.tfstate</code> resources), and <strong>📤 Outputs</strong>.</li>
+          </ul>`
+      },
+      {
+        title: '8. CLI Drawer, Incidents & RBAC',
+        nav: 'incidents',
+        html: `
+          <h4 style="margin-bottom:8px;">⌨ Universal CLI Drawer, 🚨 Incidents &amp; Governance</h4>
+          <ul style="font-size:12.5px;line-height:1.7;padding-left:18px;">
+            <li><strong>Bottom CLI Drawer</strong>: Click the bottom bar to expand. Select target: <strong>🖥️ Workspace (Host)</strong> for host/<code>docker</code> commands, <strong>📦 All Containers</strong> to broadcast to every container, or any <strong>specific container</strong>. Supports <code>cd</code> and <kbd>↑</kbd>/<kbd>↓</kbd> command history.</li>
+            <li><strong>🚨 Logs, Warnings &amp; Issues</strong>: Failed Nagios checks auto-create incident tickets. Click <strong>⚡ Auto-Remediate with Ansible</strong> for 1-click closed-loop recovery.</li>
+            <li><strong>📋 Immutable Audit Log</strong>: Tracks every login, file edit, secret access, CLI exec, and tool run with timestamp &amp; actor.</li>
+            <li><strong>🔐 Users &amp; RBAC Access</strong>: Super Admin permission matrix (<code>files_rw</code>, <code>docker_ctrl</code>, <code>nagios_ctrl</code>, <code>ansible_ctrl</code>, <code>terraform_ctrl</code>, <code>secrets_rw</code>, <code>rbac_manage</code>).</li>
+          </ul>`
+      }
+    ];
+    let _tutStep = 0;
+    function openTutorialModal(stepIdx = 0) {
+      _tutStep = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, stepIdx));
+      renderTutorialModal();
+      document.getElementById('tutorial-modal-overlay').classList.remove('hidden');
+    }
+    function closeTutorialModal() {
+      document.getElementById('tutorial-modal-overlay').classList.add('hidden');
+    }
+    function stepTutorial(delta) {
+      _tutStep = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, _tutStep + delta));
+      renderTutorialModal();
+    }
+    function jumpFromTutorial() {
+      const s = TUTORIAL_STEPS[_tutStep];
+      closeTutorialModal();
+      if (s && s.nav) navigateTo(s.nav);
+    }
+    function renderTutorialModal() {
+      const step = TUTORIAL_STEPS[_tutStep];
+      document.getElementById('tut-step-badge').textContent = `Step ${_tutStep + 1} of ${TUTORIAL_STEPS.length} · ${step.title}`;
+      document.getElementById('tut-sidebar').innerHTML = TUTORIAL_STEPS.map((s, i) => `
+        <button class="btn btn-sm ${i === _tutStep ? 'btn-primary' : ''}" style="justify-content:flex-start;text-align:left;" onclick="openTutorialModal(${i})">${escapeHtml(s.title)}</button>
+      `).join('');
+      document.getElementById('tut-body').innerHTML = `<div style="padding:10px 12px;">${step.html}</div>`;
+      document.getElementById('tut-prev-btn').disabled = (_tutStep === 0);
+      document.getElementById('tut-next-btn').textContent = (_tutStep === TUTORIAL_STEPS.length - 1) ? '✔ Finish' : 'Next →';
+      if (_tutStep === TUTORIAL_STEPS.length - 1) {
+        document.getElementById('tut-next-btn').onclick = closeTutorialModal;
+      } else {
+        document.getElementById('tut-next-btn').onclick = () => stepTutorial(1);
+      }
+    }
+
+    // Global Ctrl+K / Cmd+K Shortcut
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCommandPalette();
+      } else if (e.key === 'Escape') {
+        closeCommandPalette();
+        closeConfirmModal();
+        closeTutorialModal();
+      }
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      syncBadges();
+      renderPage();
+      renderDrawer();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+---
+- name: Verify Health of All TaskPulse Microservices
+  hosts: taskpulse_all
+  gather_facts: false
+  tasks:
+    - name: Check Frontend Microservice HTTP /health
+      uri:
+        url: http://127.0.0.1:5101/health
+        status_code: 200
+
+    - name: Check Backend API Microservice HTTP /health
+      uri:
+        url: http://127.0.0.1:5102/health
+        status_code: 200
+
+    - name: Check Database Microservice HTTP /health
+      uri:
+        url: http://127.0.0.1:5103/health
+        status_code: 200

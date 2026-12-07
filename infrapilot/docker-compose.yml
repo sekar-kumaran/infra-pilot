@@ -1,0 +1,38 @@
+version: "3.9"
+
+services:
+  infrapilot_docker_proxy:
+    image: alpine/socat:latest
+    container_name: infrapilot_docker_proxy
+    command: TCP-LISTEN:2375,fork,reuseaddr UNIX-CONNECT:/var/run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    # SECURITY FIX: Strictly internal Docker network only (NO public host port 2375!)
+    networks:
+      - infrapilot_internal
+    restart: always
+
+  infrapilot-control-plane:
+    build: .
+    container_name: infrapilot-control-plane
+    environment:
+      - INFRAPILOT_DB_PATH=/data/infrapilot_state.db
+      - DOCKER_HOST=http://infrapilot_docker_proxy:2375
+    volumes:
+      - infrapilot_db:/data
+      # Mount your target application directory so InfraPilot has real R/W DevOps file access:
+      - ../demo_taskpulse_app:/workspaces/demo_taskpulse_app
+    ports:
+      - "8000:8000"
+    depends_on:
+      - infrapilot_docker_proxy
+    networks:
+      - infrapilot_internal
+    restart: always
+
+volumes:
+  infrapilot_db:
+
+networks:
+  infrapilot_internal:
+    driver: bridge

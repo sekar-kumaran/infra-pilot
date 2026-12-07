@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+node_modules/
+.next/
+out/
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.bak
+*.egg-info/
+demo_taskpulse_app/.git/
